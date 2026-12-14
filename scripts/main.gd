@@ -29,14 +29,11 @@ const TILE_COLORS = [
 	[Color("#102232"), Color("#173145")]
 ]
 const PLAYER_COLORS = [Color("#ff6161"), Color("#8eaaff"), Color("#6fdc6f"), Color("#ffe45c")]
-const PLAYER_SPRITE_PATHS = [
-	"res://assets/players/p1_scout.png",
-	"res://assets/players/p2_guard.png",
-	"res://assets/players/p3_mechanic.png",
-	"res://assets/players/p4_runner.png"
-]
 const PLAYER_SPRITE_SIZE = 14
 const PLAYER_FACINGS = [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]
+# Sprite sheet rows, shared by all four facing columns.
+enum Pose { IDLE, STEP_A, STEP_B, WINDUP, STRIKE, FOLLOW_THROUGH, BREATHE, TIRED, PANT, HIT }
+const PLAYER_ATTACK_SECONDS = 0.34
 const WALK_MOTION_SECONDS = 0.28
 const ATTACK_MOTION_SECONDS = 0.24
 const ICON_SIZE = 12
@@ -74,6 +71,7 @@ const BAG_ROW_STEP = 66
 
 var session
 var state = {}
+var choosing_character = false
 var menu_tab = "solo"
 var local_depth = MatchGame.MIN_DEPTH
 var cpu_level = MatchGame.CPU_DEFAULT_LEVEL
@@ -85,6 +83,7 @@ var walk_blocked = false
 var selection_text = ""
 var received_at = 0
 var pointer = Vector2(-1, -1)
+var name_field
 var address_field
 var code_field
 var depth_field
@@ -121,6 +120,7 @@ func _ready() -> void:
 		if arg.begins_with("--relay-server"):
 			_run_server(arg)
 			return
+	session.load_profile()
 	session.connect("changed", self, "_session_changed")
 	session.connect("snapshot_received", self, "_snapshot")
 	session.connect("decisions_received", self, "_decisions")
@@ -146,6 +146,10 @@ func _ready() -> void:
 	# The preview shows the visible wall and floor tiles.
 	for id in range(2):
 		preview_tiles.append(_tile_texture(id, PREVIEW_CELL))
+	name_field = _field(Rect2(205, 377, 236, 42), session.player_name, Session.NAME_LIMIT)
+	name_field.connect("text_changed", session, "set_player_name")
+	name_field.add_font_override("font", _font(14))
+	name_field.placeholder_text = "省略可・最大%d文字" % Session.NAME_LIMIT
 	address_field = _field(Rect2(75, 506, 308, 42), "127.0.0.1:24636", 72)
 	code_field = _field(Rect2(75, 584, 308, 42), "", 16)
 	depth_field = _field(Rect2(143, SOLO_DEPTH_TOP + 34, 83, BUTTON_HEIGHT), str(local_depth), 3)
@@ -316,7 +320,19 @@ func _draw_menu() -> void:
 	_label(Vector2(55, 193), "ランダム生成ダンジョンを駆け抜ける、4人の個人戦。", 22, MUTED)
 	_panel(Rect2(48, 238, 420, 536))
 	_panel(Rect2(490, 238, 662, 536))
-	_draw_preview()
+	var online = session.mode == "online"
+	if online or (session.mode == "menu" and menu_tab == "solo"):
+		var slot = session.lobby.slot if online else 0
+		var id = _menu_characters()[slot]
+		_button(Rect2(659, 244, 323, 40), "", "characters", choosing_character)
+		_draw_character(self, id, Rect2(668, 250, 28, 28), Vector2.DOWN, Pose.IDLE)
+		_label(Vector2(702, 271), ("閉じる" if choosing_character else "キャラ選択") + "  /  " + Catalog.CHARACTERS[id][0], 17, BG if choosing_character else TEXT)
+		if choosing_character:
+			_draw_characters(slot, online)
+		else:
+			_draw_preview()
+	else:
+		_draw_preview()
 	if session.mode == "online":
 		_draw_lobby()
 	elif session.mode == "connecting":
@@ -325,16 +341,15 @@ func _draw_menu() -> void:
 	else:
 		_button(Rect2(75, 264, 165, BUTTON_HEIGHT), "CPU対戦", "solo_tab", menu_tab == "solo")
 		_button(Rect2(251, 264, 190, BUTTON_HEIGHT), "オンライン", "online_tab", menu_tab == "online")
+		_label(Vector2(75, 405), "プレイヤー名", 18, MUTED)
 		if menu_tab == "solo":
 			_label(Vector2(75, 366), "あなた ＋ CPU 3人", 25)
-			_label(Vector2(75, 405), "最初に脱出ゲートへ入った1人が勝利。", 18, MUTED)
 			_depth_selector(local_depth, SOLO_DEPTH_TOP, true)
 			_draw_cpu_levels(cpu_level, 543, true)
 			_button(Rect2(75, 622, 366, 54), "ダンジョンに入る", "solo_start", true)
 			_label(Vector2(75, 721), "タップで移動・攻撃  長押しで情報" if touch else "マウスで移動・攻撃  WASDで道具  Eで装備", 18, MUTED)
 		else:
 			_label(Vector2(75, 366), "プライベートルーム", 25)
-			_label(Vector2(75, 405), "足りない人数はCPUで補えます。", 18, MUTED)
 			_label(Vector2(75, 492), "サーバーアドレス", 18, MUTED)
 			_label(Vector2(75, 571), "招待コード", 18, MUTED)
 			_button(Rect2(75, 658, 366, 53), "ルームに参加", "join", true)
@@ -387,11 +402,15 @@ func _draw_lobby() -> void:
 	for i in range(4):
 		var y = 344 + i * 35
 		_label(Vector2(75, y), "P%d" % (i + 1), 17, PLAYER_COLORS[i], true)
+		if data.ready[i] != null or data.cpu[i]:
+			_draw_player_sprite(self, i, Vector2(210 if data.cpu[i] else 407, y - 23), 2)
 		var detail = "CPU" if data.cpu[i] else "参加待ち"
 		if data.ready[i] != null:
 			detail = "準備完了" if data.ready[i] else "参加済み"
+			if data.names[i] != "P%d" % (i + 1):
+				detail = _fit_text(data.names[i], 18, 143) + "  " + detail
 		if data.slot == i:
-			detail += "  /  あなた"
+			detail += "  /  自分"
 		_label(Vector2(113, y), detail, 18, MUTED)
 		# Seats without a person can be switched between waiting for a player and the CPU.
 		if is_host and data.ready[i] == null:
@@ -405,8 +424,31 @@ func _draw_lobby() -> void:
 	_label(Vector2(75, 742), "CPU以外の全員の準備が揃うと開始します。", 17, MUTED)
 
 
+func _menu_characters() -> Array:
+	return session.lobby.characters if session.mode == "online" else session.characters
+
+
+func _draw_characters(slot: int, online: bool) -> void:
+	var lineup = _menu_characters()
+	var locked = online and session.lobby.ready[slot]
+	_label(Vector2(510, 274), "準備完了" if locked else "キャラ一覧", 19, CYAN)
+	_label(Vector2(510, 303), "準備を取り消すと変更できます。" if locked else "他の参加者が選んだキャラは使用できません。CPUとは交代できます。", 16, MUTED)
+	for id in range(Catalog.CHARACTERS.size()):
+		var owner = lineup.find(id)
+		var mine = owner == slot
+		var taken = online and owner >= 0 and not mine and session.lobby.ready[owner] != null
+		var at = Vector2(507 + (id % 4) * 158, 322 + (id / 4) * 109)
+		_button(Rect2(at, Vector2(151, 101)), "", "character_%d" % id, mine, not locked and not taken)
+		_draw_character(self, id, Rect2(at + Vector2(47, 7), Vector2(56, 56)), Vector2.DOWN, Pose.IDLE)
+		if owner >= 0 and (mine or taken or not online or session.lobby.cpu[owner]):
+			_label(at + Vector2(7, 22), "P%d" % (owner + 1) if mine or taken else "CPU", 15, BG if mine and not locked else PLAYER_COLORS[owner], true)
+		var title = Catalog.CHARACTERS[id][0]
+		var ink = BG if mine and not locked else (MUTED if taken else TEXT)
+		_label(at + Vector2(round((151 - _font(18).get_string_size(title).x) / 2), 88), title, 18, ink)
+
+
 func _draw_preview() -> void:
-	_label(Vector2(506, 271), "B%dF以深のダンジョン例" % (Dungeon.PRIVATE_FLOORS + 1), 20, MUTED)
+	_label(Vector2(506, 271), "ダンジョン例", 18, MUTED)
 	draw_line(Vector2(506, 285), Vector2(982, 285), LINE)
 	_draw_legend()
 	if preview.empty():
@@ -499,15 +541,54 @@ func _legend_icon(at: Vector2, id: String, title: String) -> void:
 	_label(at + Vector2(33, 18), title, 16)
 
 
+# A through F run clockwise from the top. G is the middle bar.
+const DIGIT_MASKS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]
+const TIMER_WIDTH = 92
+var timer_segments = _make_timer_segments()
+
+
+static func _make_timer_segments() -> Array:
+	var segments = []
+	var centers = [Vector2(9, 2), Vector2(16, 9), Vector2(16, 23), Vector2(9, 30),
+		Vector2(2, 23), Vector2(2, 9), Vector2(9, 16)]
+	for i in range(7):
+		var shape = PoolVector2Array()
+		for point in [Vector2(-6, 0), Vector2(-4, -2), Vector2(4, -2),
+				Vector2(6, 0), Vector2(4, 2), Vector2(-4, 2)]:
+			var horizontal = i == 0 or i == 3 or i == 6
+			shape.append(centers[i] + (point if horizontal else Vector2(point.y, point.x)))
+		segments.append(shape)
+	return segments
+
+
+static func _timer_digits(milliseconds: int) -> String:
+	# Keep 00.01 lit until the actual deadline.
+	return "%04d" % int((max(0, milliseconds) + 9) / 10)
+
+
+func _draw_timer(top_right: Vector2, scale: float, milliseconds: int, tint: Color) -> void:
+	var digits = _timer_digits(milliseconds)
+	var origin = (top_right - Vector2(TIMER_WIDTH * scale, 0)).round()
+	for i in range(4):
+		var x = i * 22 + (8 if i >= 2 else 0)
+		draw_set_transform(origin + Vector2(x * scale, 0), 0, Vector2.ONE * scale)
+		var mask = DIGIT_MASKS[int(digits[i])]
+		for segment in range(7):
+			draw_colored_polygon(timer_segments[segment], tint if mask & (1 << segment) else LINE)
+		if i == 1:
+			draw_rect(Rect2(23, 28, 4, 4), tint)
+	draw_set_transform(draw_shift, 0, Vector2.ONE)
+
+
 func _draw_game() -> void:
 	_label(Vector2(48, 128), "B%02dF" % state.floor, 34, TEXT, true)
 	_label(Vector2(175, 125), "最深 B%02dF" % state.depth, 19, MUTED)
-	var remaining = _seconds_left()
-	var fraction = min(1.0, remaining * 1000.0 / MatchGame.TURN_MS)
+	var remaining = _milliseconds_left()
+	var fraction = min(1.0, float(remaining) / MatchGame.TURN_MS)
 	var timer_color = GOLD if fraction < 0.25 else CYAN
 	_label(Vector2(319, 125), _floor_rule(), 17, RED if state.floor == state.depth else MUTED)
 	_label(Vector2(475, 125), "TURN %d/%d" % [state.turn, state.turn_limit], 17, MUTED, true)
-	_label(Vector2(713, 127), "%0.1f" % remaining, 29, timer_color, true)
+	_draw_timer(Vector2(796, 99), 1.0, remaining, timer_color)
 	draw_rect(Rect2(48, 144, 748, 4), LINE)
 	draw_rect(Rect2(48, 144, 748 * fraction, 4), timer_color)
 	draw_rect(Rect2(BOARD - Vector2(1, 1), Vector2(750, 574)), LINE)
@@ -555,12 +636,12 @@ func _draw_touch_status(area: Rect2) -> void:
 	var x = area.position.x
 	var y = area.position.y
 	var right = area.end.x
-	var remaining = _seconds_left()
-	var fraction = min(1.0, remaining * 1000.0 / MatchGame.TURN_MS)
+	var remaining = _milliseconds_left()
+	var fraction = min(1.0, float(remaining) / MatchGame.TURN_MS)
 	var timer_color = GOLD if fraction < 0.25 else CYAN
 	_label(Vector2(x, y + 30), "B%02dF" % state.floor, 29, TEXT, true)
-	_label(Vector2(x + 76, y + 30), "/B%02dF" % state.depth, 15, MUTED, true)
-	_label(Vector2(right - 53, y + 30), "%4.1f" % remaining, 22, timer_color, true)
+	_label(Vector2(x + 72, y + 30), "/B%02dF" % state.depth, 14, MUTED, true)
+	_draw_timer(Vector2(right, y + 7), clamp((area.size.x - 125) / TIMER_WIDTH, 0.5, 0.75), remaining, timer_color)
 	draw_rect(Rect2(x, y + 39, area.size.x, 5), LINE)
 	draw_rect(Rect2(x, y + 39, area.size.x * fraction, 5), timer_color)
 	_label(Vector2(x, y + 63), _floor_rule(), 14, RED if state.floor == state.depth else MUTED)
@@ -594,9 +675,9 @@ func _draw_touch_status(area: Rect2) -> void:
 		var row = y + 290 + i * 27
 		_draw_player_sprite(self, slot, Vector2(x, row - 13), 1)
 		_label(Vector2(x + 19, row), "P%d" % (slot + 1), 15, color, true)
-		_label(Vector2(x + 46, row), "YOU" if slot == state.slot else ("CPU" if player.cpu else ""), 15, color, true)
-		_label(Vector2(x + 82, row), "B%02dF" % player.floor, 15, color, true)
-		_label(Vector2(x + 136, row), "Lv%d" % player.level if player.alive else "脱落", 15, color if player.alive else RED)
+		_label(Vector2(x + 42, row), _fit_text(_standings_name(slot), 12, 70), 12, color)
+		_label(Vector2(x + 115, row), "B%02dF" % player.floor, 12, color, true)
+		_label(Vector2(x + 154, row), "Lv%d" % player.level if player.alive else "脱落", 12, color if player.alive else RED)
 		if player.alive:
 			draw_circle(Vector2(right - 8, row - 5), 5, CYAN if state.decided[slot] else LINE)
 	draw_line(Vector2(x, y + 388), Vector2(right, y + 388), LINE)
@@ -675,7 +756,7 @@ func _draw_status() -> void:
 	var x = CARD_X + 19
 	_draw_player_sprite(self, state.slot, Vector2(x, 108), 2)
 	_label(Vector2(x + 38, 131), "P%d" % (state.slot + 1), 22, PLAYER_COLORS[state.slot], true)
-	_label(Vector2(x + 99, 131), "あなた" if state.hp > 0 else "脱落", 20, TEXT if state.hp > 0 else RED)
+	_label(Vector2(x + 74, 131), _fit_text(_standings_name(state.slot), 16, 98) if state.hp > 0 else "脱落", 16, TEXT if state.hp > 0 else RED)
 	_label(Vector2(x + 177, 131), "Lv%d" % state.level, 20, GOLD, true)
 	_label(Vector2(x + 233, 131), _xp_text(), 16, MUTED, true)
 	_label(Vector2(x, 163), "HP", 18, MUTED, true)
@@ -698,10 +779,10 @@ func _draw_status() -> void:
 	_label(Vector2(x + 178, 234), "防御%d%s" % [state.def, " 隠密" if state.stealth else ""], 17)
 	if state.hurt > 0:
 		_label(Vector2(x, 264), "被ダメージ %d" % state.hurt, 18, RED)
-		_label(Vector2(x, 290), state.note, 17, MUTED)
+		_label(Vector2(x, 290), _fit_text(state.note, 17, 290), 17, MUTED)
 	else:
 		var note = _floor_hint() if state.note.empty() else state.note
-		_label(Vector2(x, 276), note, 17, MUTED)
+		_paragraph(Vector2(x, 264), note, 290, 17, MUTED, 2)
 
 
 func _xp_text() -> String:
@@ -849,7 +930,7 @@ func _hover_info(tile: Vector2) -> Array:
 			text += "   EXP%d" % actor.xp
 			return [text + ("   次は停止" if actor.resting else ""), info.desc, RED]
 		if actor.id != state.slot:
-			return ["P%d   Lv%d   HP %d" % [actor.id + 1, actor.level, actor.hp], "%s（%s）   %s（%s）" % [
+			return ["P%d %s   Lv%d   HP %d" % [actor.id + 1, _nickname(actor.id), actor.level, actor.hp], "%s（%s）   %s（%s）" % [
 				Catalog.gear(actor.weapon).name, _gear_stats(actor.weapon),
 				Catalog.gear(actor.armor).name, _gear_stats(actor.armor)], PLAYER_COLORS[actor.id]]
 	for item in state.loot:
@@ -861,6 +942,28 @@ func _hover_info(tile: Vector2) -> Array:
 		if trap.pos == tile:
 			return [Catalog.TRAPS[trap.kind].name, Catalog.TRAPS[trap.kind].desc, RED]
 	return []
+
+
+# Truncate only the rendered label. The profile and match keep the full name.
+func _fit_text(value: String, size: int, width: float) -> String:
+	var font = _font(size)
+	if font.get_string_size(value).x <= width:
+		return value
+	var end = value.length() - 1
+	while end > 0 and font.get_string_size(value.left(end) + "…").x > width:
+		end -= 1
+	return value.left(end) + "…"
+
+
+func _nickname(slot: int) -> String:
+	return "" if state.names[slot] == "P%d" % (slot + 1) else state.names[slot]
+
+
+func _standings_name(slot: int) -> String:
+	if state.players[slot].cpu:
+		return "CPU"
+	var nickname = _nickname(slot)
+	return "自分" if nickname.empty() and slot == state.slot else nickname
 
 
 func _draw_standings() -> void:
@@ -882,7 +985,7 @@ func _draw_standings() -> void:
 		_label(Vector2(x, y), "%d" % (i + 1), 17, MUTED, true)
 		_draw_player_sprite(self, slot, Vector2(x + 30, y - 12), 1)
 		_label(Vector2(x + 52, y), "P%d" % (slot + 1), 18, color, true)
-		_label(Vector2(x + 100, y), "CPU" if player.cpu else ("YOU" if slot == state.slot else ""), 18, color, true)
+		_label(Vector2(x + 81, y), _fit_text(_standings_name(slot), 15, 91), 15, color)
 		_label(Vector2(x + 177, y), "B%02dF" % player.floor, 18, color, true)
 		if player.alive:
 			_label(Vector2(x + 239, y), "Lv%d" % player.level, 18, color, true)
@@ -899,7 +1002,7 @@ func _draw_candidates() -> void:
 	for i in range(candidates.size()):
 		var step = 50 if touch else 39
 		var row = bounds.position + Vector2(14, 45 + step * i)
-		_button(Rect2(row, Vector2(bounds.size.x - 28, step - 4)), candidates[i].label, "candidate_%d" % i)
+		_button(Rect2(row, Vector2(bounds.size.x - 28, step - 4)), _fit_text(candidates[i].label, 20, bounds.size.x - 54), "candidate_%d" % i)
 
 
 func _candidate_bounds() -> Rect2:
@@ -912,8 +1015,9 @@ func _candidate_bounds() -> Rect2:
 func _draw_results() -> void:
 	_label(Vector2(52, 160), "試合結果", 38)
 	_panel(Rect2(273, 218, 654, 483))
-	var title = "引き分け" if state.winner < 0 else "P%d が脱出" % (state.winner + 1)
-	_label(Vector2(308, 283), title, 39, CYAN)
+	var title = "引き分け" if state.winner < 0 else "%s が脱出" % state.names[state.winner]
+	var title_size = min(39, int(39 * 584 / _font(39).get_string_size(title).x))
+	_label(Vector2(308, 283), title, title_size, CYAN)
 	_label(Vector2(309, 323), "最深到達階とレベル", 19, MUTED)
 	draw_line(Vector2(307, 350), Vector2(893, 350), LINE)
 	for player in state.players:
@@ -921,16 +1025,18 @@ func _draw_results() -> void:
 		var y = 394 + i * 49
 		_draw_player_sprite(self, i, Vector2(308, y - 22), 2)
 		_label(Vector2(352, y), "P%d" % (i + 1), 21, PLAYER_COLORS[i], true)
-		_label(Vector2(410, y), "あなた" if i == state.slot else ("CPU" if player.cpu else ""), 19, MUTED)
-		_label(Vector2(560, y), "Lv%d" % player.level, 20, MUTED, true)
-		_label(Vector2(672, y), "B%02dF" % player.floor, 20, TEXT, true)
+		_label(Vector2(390, y), _fit_text(_nickname(i), 15, 244), 15, TEXT)
+		_label(Vector2(640, y), "あなた" if i == state.slot else ("CPU" if player.cpu else ""), 19, MUTED)
+		_label(Vector2(708, y), "Lv%d" % player.level, 20, MUTED, true)
+		_label(Vector2(773, y), "B%02dF" % player.floor, 20, TEXT, true)
 		if state.winner == i:
-			_label(Vector2(795, y), "勝者", 21, CYAN)
+			_label(Vector2(848, y), "勝者", 21, CYAN)
 	_button(Rect2(308, 610, 325, 52), "ルームへ戻る" if session.mode == "online" else "メニューへ戻る", "results_back", true)
 
 
 func _load_player_sprites() -> void:
-	for path in PLAYER_SPRITE_PATHS:
+	for character in Catalog.CHARACTERS:
+		var path = "res://assets/players/%s.png" % character[1]
 		var texture: Texture
 		if ResourceLoader.exists(path, "Texture"):
 			texture = load(path)
@@ -950,14 +1056,19 @@ func _draw_player_sprite(canvas: CanvasItem, slot: int, position: Vector2, scale
 		facing: Vector2 = Vector2.DOWN, frame: int = 0) -> void:
 	var size = PLAYER_SPRITE_SIZE * scale
 	var bounds = Rect2(position, Vector2(size, size))
-	var texture = player_sprites[slot]
+	var lineup = state.characters if not state.empty() else _menu_characters()
+	_draw_character(canvas, lineup[slot], bounds, facing, frame)
+
+
+func _draw_character(canvas: CanvasItem, id: int, bounds: Rect2, facing: Vector2, frame: int) -> void:
+	var texture = player_sprites[id]
 	if texture != null:
 		var column = PLAYER_FACINGS.find(facing)
 		var source = Rect2(Vector2(column, frame) * PLAYER_SPRITE_SIZE,
 			Vector2(PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE))
 		canvas.draw_texture_rect_region(texture, bounds, source)
 	else:
-		canvas.draw_rect(bounds, PLAYER_COLORS[slot], false)
+		canvas.draw_rect(bounds, MUTED, false)
 
 
 func _create_map() -> void:
@@ -1096,23 +1207,15 @@ func _draw_walk_route(route: Array, tint: Color) -> void:
 
 
 func _draw_marker(canvas: CanvasItem, origin: Vector2, size: int, color: Color, kind: String) -> void:
-	# The shapes are laid out on a full-size board tile and scaled to the requested size.
-	var unit = float(size) / CELL
-	var center = origin + Vector2(22, 22) * unit
-	canvas.draw_rect(Rect2(origin + Vector2(3, 3) * unit, Vector2(38, 38) * unit), color, false, 1.5)
-	match kind:
-		"gate":
-			canvas.draw_circle(center, 17 * unit, color)
-			canvas.draw_circle(center, 14 * unit, DEEP)
-			canvas.draw_circle(center, 9 * unit, color)
-			canvas.draw_circle(center, 6 * unit, DEEP)
-		"down":
-			for i in range(3):
-				canvas.draw_line(origin + Vector2(9 + i * 4, 13 + i * 8) * unit,
-					origin + Vector2(34 - i * 4, 13 + i * 8) * unit, color, 2)
-		"shop":
-			canvas.draw_line(center - Vector2(12, 0) * unit, center + Vector2(12, 0) * unit, color, 2)
-			canvas.draw_line(center - Vector2(0, 12) * unit, center + Vector2(0, 12) * unit, color, 2)
+	var width = ICON_SIZE * int(size / ICON_SIZE)
+	var at = origin + Vector2.ONE * ((size - width) / 2)
+	var tint = Color.white
+	if (kind == "gate" or kind == "down") and color != CYAN:
+		tint = Color(0.46, 0.52, 0.56)
+	canvas.draw_texture_rect(icons[kind], Rect2(at, Vector2.ONE * width), false, tint)
+	# Keep the tile identifiable when a player stands over the icon.
+	if size == CELL:
+		canvas.draw_rect(Rect2(origin + Vector2(3, 3), Vector2(38, 38)), color, false, 1.5)
 
 
 func _draw_enemy(actor: Dictionary, elapsed: float) -> void:
@@ -1184,16 +1287,46 @@ func _draw_player(actor: Dictionary, elapsed: float) -> void:
 
 
 func _player_pose(actor: Dictionary, elapsed: float, scale: int) -> Dictionary:
-	if actor.motion == MatchGame.MOTION_WALK and elapsed < WALK_MOTION_SECONDS:
-		var progress = elapsed / WALK_MOTION_SECONDS
-		var frame = 1 + (int(progress * 3) + state.turn) % 2
-		var offset = (actor.facing * (progress - 1.0) * CELL).round()
-		return {"offset": offset, "frame": frame, "strike": false}
-	if actor.motion == MatchGame.MOTION_ATTACK and elapsed < ATTACK_MOTION_SECONDS:
-		var progress = elapsed / ATTACK_MOTION_SECONDS
-		var offset = (actor.facing * sin(progress * PI) * 5 * scale).round()
-		return {"offset": offset, "frame": 3, "strike": progress >= 0.18 and progress < 0.8}
-	return {"offset": Vector2.ZERO, "frame": 0, "strike": false}
+	var frame = Pose.IDLE
+	var offset = Vector2.ZERO
+	var strike = false
+	var action_end = 0.0
+	if actor.motion == MatchGame.MOTION_WALK:
+		action_end = WALK_MOTION_SECONDS
+	elif actor.motion == MatchGame.MOTION_ATTACK:
+		action_end = PLAYER_ATTACK_SECONDS
+
+	if elapsed < action_end:
+		var progress = clamp(elapsed / action_end, 0.0, 1.0)
+		if actor.motion == MatchGame.MOTION_WALK:
+			var step = int(progress * 4)
+			if step % 2 == 0:
+				frame = Pose.STEP_A if (state.turn + step / 2) % 2 == 0 else Pose.STEP_B
+			offset = (actor.facing * (progress - 1.0) * CELL).round()
+		else:
+			var reach = 0.0
+			if progress < 0.25:
+				frame = Pose.WINDUP
+				reach = -8.0 * progress
+			elif progress < 0.65:
+				frame = Pose.STRIKE
+				reach = lerp(-2.0, 5.0, min(1.0, (progress - 0.25) / 0.2))
+			else:
+				frame = Pose.FOLLOW_THROUGH
+				reach = 5.0 * (1.0 - progress) / 0.35
+			strike = progress >= 0.35 and progress < 0.8
+			offset = (actor.facing * reach * scale).round()
+	elif actor.hurt > 0 and elapsed < action_end + FLASH_SECONDS:
+		frame = Pose.HIT
+		offset.x = scale if elapsed < action_end + FLASH_SECONDS * 0.5 else -scale
+	else:
+		# Keep breathing between turns, with a different phase for each player.
+		var ticks = OS.get_ticks_msec() + actor.id * 227
+		if actor.hp * 3 <= actor.get("max_hp", MatchGame.MAX_HP):
+			frame = Pose.TIRED if ticks % 800 < 350 else Pose.PANT
+		elif ticks % 2200 < 650:
+			frame = Pose.BREATHE
+	return {"offset": offset, "frame": frame, "strike": strike}
 
 
 func _draw_strike(center: Vector2, actor: Dictionary, scale: int) -> void:
@@ -1271,7 +1404,7 @@ func _attack_options(tile: Vector2) -> Array:
 func _actor_label(actor: Dictionary) -> String:
 	if actor.npc:
 		return "攻撃　%s" % Catalog.ENEMIES[actor.kind].name
-	return "攻撃　P%d" % (actor.id + 1)
+	return "攻撃　P%d %s" % [actor.id + 1, _nickname(actor.id)]
 
 
 func _points_to_floor(tile: Vector2) -> bool:
@@ -1313,7 +1446,7 @@ func _send_walk_step() -> void:
 			walk_blocked = true
 			break
 	selection_text = "前方に敵  行動を選択" if walk_blocked else "自動移動  残り%dマス" % walk_route.size()
-	if _seconds_left() > 0:
+	if _milliseconds_left() > 0:
 		var action = {"kind": "think"} if walk_blocked else {"kind": "move", "pos": next}
 		session.send_action(state.number, state.turn, action)
 
@@ -1323,8 +1456,8 @@ func _stop_walk() -> void:
 	walk_blocked = false
 
 
-func _seconds_left() -> float:
-	return max(0.0, (state.milliseconds - (OS.get_ticks_msec() - received_at)) / 1000.0)
+func _milliseconds_left() -> int:
+	return int(max(0, state.milliseconds - (OS.get_ticks_msec() - received_at)))
 
 
 func _session_changed() -> void:
@@ -1392,6 +1525,7 @@ func _is_lobby_host() -> bool:
 
 
 func _sync_fields() -> void:
+	name_field.visible = state.empty() and session.mode == "menu"
 	var show_fields = state.empty() and menu_tab == "online" and session.mode == "menu"
 	address_field.visible = show_fields
 	code_field.visible = show_fields
@@ -1510,6 +1644,8 @@ func _notification(what: int) -> void:
 		var field = get_focus_owner()
 		if field is LineEdit:
 			field.release_focus()
+		elif choosing_character and (session.mode == "online" or menu_tab == "solo"):
+			_on_button("characters")
 		elif session.mode != "menu":
 			session.leave()
 		elif menu_tab == "online":
@@ -1549,7 +1685,7 @@ func _choose(action: Dictionary, label: String) -> void:
 		_stop_walk()
 		selection_text = label
 		candidates.clear()
-		if _seconds_left() > 0:
+		if _milliseconds_left() > 0:
 			session.send_action(state.number, state.turn, action)
 
 
@@ -1567,6 +1703,15 @@ func _choose_gear(kind: String, index: int) -> void:
 
 
 func _on_button(intent: String) -> void:
+	if intent == "characters":
+		if get_focus_owner() is LineEdit:
+			get_focus_owner().release_focus()
+		choosing_character = not choosing_character
+		actions.clear()
+		return
+	if intent.begins_with("character_"):
+		session.select_character(int(intent.get_slice("_", 1)))
+		return
 	if intent == "equipment":
 		_toggle_equipment()
 		return
@@ -1599,8 +1744,10 @@ func _on_button(intent: String) -> void:
 			_commit_depth(1 if intent == "depth_up" else -1)
 		"solo_start":
 			_commit_depth()
+			session.set_player_name(name_field.text)
 			session.start_solo(local_depth, cpu_level)
 		"join":
+			session.set_player_name(name_field.text)
 			session.join(address_field.text, code_field.text)
 		"ready":
 			_commit_depth()

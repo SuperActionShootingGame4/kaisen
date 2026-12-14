@@ -2,6 +2,26 @@ extends Reference
 
 # Shared equipment and enemy definitions used by the server and the client.
 
+# Stable IDs shared by lobby selections and match snapshots.
+const CHARACTERS = [
+	["スカウト", "p1_scout"],
+	["ガード", "p2_guard"],
+	["メカニック", "p3_mechanic"],
+	["ランナー", "p4_runner"],
+	["女子高生", "schoolgirl"],
+	["忍者", "ninja"],
+	["オタク", "otaku"],
+	["ハッカー", "hacker"],
+	["清掃員", "cleaner"],
+	["坊主", "monk"],
+	["パンクロッカー", "punk"],
+	["学ランの学生", "gakuran"],
+	["サラリーマン", "businessman"],
+	["警察", "police"],
+	["ヤクザ", "yakuza"],
+	["老人", "elder"]
+]
+
 const BAG_LIMIT = 6
 const BASE_HP = 10
 # Enemies gain one point of a stat every this many floors, without an upper limit.

@@ -29,6 +29,8 @@ const LOG_LINES = 8
 const CPU_DETOUR = 6
 
 var floors = []
+var names = ["P1", "P2", "P3", "P4"]
+var characters = [0, 1, 2, 3]
 var players = []
 var order = []
 var inputs = {}
@@ -178,7 +180,7 @@ func floor_view(slot: int, now: int) -> Dictionary:
 			var motion = other.motion
 			if motion == MOTION_WALK and not current.has(other.pos - other.facing):
 				motion = MOTION_IDLE
-			actors.append({"id": other.id, "pos": other.pos, "hp": other.hp, "npc": false,
+			actors.append({"id": other.id, "pos": other.pos, "hp": other.hp, "max_hp": _max_hp(other), "npc": false,
 				"attackable": _is_rival(player, other), "facing": other.facing, "motion": motion,
 				"strike": other.strike, "weapon": other.weapon, "armor": other.armor, "hurt": other.hurt,
 				"level": other.level, "leveled": other.leveled})
@@ -204,7 +206,7 @@ func floor_view(slot: int, now: int) -> Dictionary:
 		standings.append({"id": other.id, "floor": other.floor + 1, "alive": other.hp > 0, "cpu": other.cpu, "level": other.level})
 	var weapon = Catalog.gear(player.weapon)
 	var armor = Catalog.gear(player.armor)
-	return {"number": number, "turn": turn, "milliseconds": max(0, deadline - now),
+	return {"names": names, "characters": characters, "number": number, "turn": turn, "milliseconds": max(0, deadline - now),
 		"turn_limit": turn_limit,
 		"order": order.duplicate(), "decided": decisions(), "slot": slot, "pos": player.pos, "hp": player.hp, "gold": player.gold,
 		"max_hp": _max_hp(player), "weapon": player.weapon, "armor": player.armor, "bag": player.bag.duplicate(),
@@ -316,7 +318,7 @@ func _move(player: Dictionary, data: Dictionary, dest: Vector2) -> void:
 			other.facing = player.pos - dest
 			other.motion = MOTION_WALK
 			other.pos = player.pos
-			_say(other, "P%dと入れ替わった" % (player.id + 1))
+			_say(other, "%sと入れ替わった" % names[player.id])
 	player.facing = dest - player.pos
 	player.motion = MOTION_WALK
 	player.pos = dest
@@ -439,9 +441,9 @@ func _attack(player: Dictionary, data: Dictionary, id: int) -> void:
 			if Catalog.reaches(data.cells, player.pos, target.pos, weapon.range):
 				_set_attack_motion(player, target.pos)
 				var amount = max(1, _attack_power(player) - _defense(target))
-				_log(target, "P%dから %d ダメージ" % [player.id + 1, amount])
+				_log(target, "%sから %d ダメージ" % [names[player.id], amount])
 				_damage(target, amount)
-				_say(player, "P%dに %d ダメージ" % [id + 1, amount])
+				_say(player, "%sに %d ダメージ" % [names[id], amount])
 				return
 		_say(player, "攻撃対象が射程外")
 		return
@@ -543,7 +545,7 @@ func _damage(player: Dictionary, amount: int) -> void:
 		_say(player, "脱落")
 		for other in players:
 			if other.id != player.id:
-				_log(other, "P%dが脱落" % (player.id + 1))
+				_log(other, "%sが脱落" % names[player.id])
 
 
 func _alive_count() -> int:

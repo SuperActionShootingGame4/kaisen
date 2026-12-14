@@ -7,6 +7,12 @@ signal decisions_received(turn, decided)
 const MatchGame = preload("res://scripts/match.gd")
 const DEFAULT_PORT = 24636
 
+const NAME_LIMIT = 16
+const PROFILE_PATH = "user://player.cfg"
+var _preferred_character = -1
+var _requested_character = -1
+var player_name = ""
+var characters = [0, 1, 2, 3]
 var mode = "menu"
 var message = ""
 var lobby = {}
@@ -54,6 +60,66 @@ func _notification(what: int) -> void:
 			match_game.deadline += now - _paused_at
 			_publish_state(now)
 		_paused_at = 0
+
+
+static func clean_name(value: String) -> String:
+	var result = ""
+	for ch in value.strip_edges():
+		var code = ch.ord_at(0)
+		if code >= 32 and code != 127 and not (code >= 0x200b and code <= 0x202e):
+			result += ch
+		if result.length() == NAME_LIMIT:
+			break
+	return result.strip_edges()
+
+
+func load_profile() -> void:
+	var profile = ConfigFile.new()
+	if profile.load(PROFILE_PATH) != OK:
+		return
+	var nickname = profile.get_value("player", "name", "")
+	if typeof(nickname) == TYPE_STRING:
+		player_name = clean_name(nickname)
+	var key = profile.get_value("player", "character", "")
+	for id in range(MatchGame.Catalog.CHARACTERS.size()):
+		if typeof(key) == TYPE_STRING and MatchGame.Catalog.CHARACTERS[id][1] == key:
+			_assign_character(0, id)
+			_preferred_character = id
+			break
+
+
+func _save_profile() -> void:
+	var profile = ConfigFile.new()
+	profile.set_value("player", "name", player_name)
+	if _preferred_character >= 0:
+		profile.set_value("player", "character", MatchGame.Catalog.CHARACTERS[_preferred_character][1])
+	if profile.save(PROFILE_PATH) != OK:
+		push_warning("プレイヤー設定を保存できませんでした")
+
+
+func set_player_name(value: String) -> void:
+	var nickname = clean_name(value)
+	if nickname != player_name:
+		player_name = nickname
+		_save_profile()
+
+
+func _remember_character(id: int) -> void:
+	if id != _preferred_character and _assign_character(0, id):
+		_preferred_character = id
+		_save_profile()
+
+
+func _names() -> Array:
+	var names = []
+	for i in range(4):
+		var nickname = ""
+		if _server and not _members[i].empty():
+			nickname = _members[i].nickname
+		elif not _server and i == 0:
+			nickname = clean_name(player_name)
+		names.append("P%d" % (i + 1) if nickname.empty() else nickname)
+	return names
 
 
 func start_solo(depth: int, cpu_level: int = MatchGame.CPU_DEFAULT_LEVEL) -> void:
@@ -115,6 +181,42 @@ func leave() -> void:
 	emit_signal("changed")
 
 
+func select_character(id: int) -> void:
+	if mode == "online":
+		_requested_character = id
+		rpc_id(1, "_request_character", id)
+	elif mode == "menu":
+		_remember_character(id)
+
+
+# Empty seats and CPUs can swap with the requester. Human choices are reserved.
+func _assign_character(slot: int, id: int) -> bool:
+	if id < 0 or id >= MatchGame.Catalog.CHARACTERS.size():
+		return false
+	var owner = characters.find(id)
+	if owner == slot:
+		return true
+	if owner != -1:
+		if not _members[owner].empty():
+			return false
+		characters[owner] = characters[slot]
+	characters[slot] = id
+	return true
+
+
+master func _request_character(id) -> void:
+	var peer_id = get_tree().get_rpc_sender_id()
+	if not _server or match_game != null or not _peer_slots.has(peer_id) or typeof(id) != TYPE_INT:
+		return
+	var slot = _peer_slots[peer_id]
+	if _members[slot].ready:
+		return
+	if _assign_character(slot, id):
+		_publish_lobby()
+	else:
+		_publish_lobby("そのキャラクターは選択できません")
+
+
 func set_depth(value: int) -> void:
 	if mode == "online":
 		rpc_id(1, "_request_depth", value)
@@ -165,6 +267,8 @@ func _begin_match(depth: int, cpu_slots: Array, cpu_level: int) -> void:
 			mode = "menu"
 			_set_message("ダンジョン生成に失敗しました")
 		return
+	game.names = _names()
+	game.characters = characters.duplicate()
 	match_game = game
 	now = OS.get_ticks_msec()
 	game.deadline = now + MatchGame.TURN_MS
@@ -191,15 +295,16 @@ func _publish_decisions() -> void:
 
 func _publish_lobby(status: String = "") -> void:
 	var public_slots = []
+	var names = _names()
 	for member in _members:
 		public_slots.append(null if member.empty() else member.ready)
 	for peer_id in _peer_slots:
 		rpc_id(peer_id, "_receive_lobby", {"slot": _peer_slots[peer_id], "depth": _depth,
-			"ready": public_slots, "cpu": _cpu_slots, "cpu_level": _cpu_level, "code": room_code, "message": status})
+			"names": names, "characters": characters, "ready": public_slots, "cpu": _cpu_slots, "cpu_level": _cpu_level, "code": room_code, "message": status})
 
 
 func _connected() -> void:
-	rpc_id(1, "_request_join", room_code, _token)
+	rpc_id(1, "_request_join", room_code, _token, player_name, _preferred_character)
 
 
 func _connection_failed() -> void:
@@ -209,6 +314,7 @@ func _connection_failed() -> void:
 
 
 func _close_client() -> void:
+	_requested_character = -1
 	var peer = get_tree().network_peer
 	if not _server and peer != null:
 		peer.close_connection()
@@ -237,9 +343,9 @@ func _random_token(size: int) -> String:
 	return Crypto.new().generate_random_bytes(size).hex_encode()
 
 
-master func _request_join(code, token) -> void:
+master func _request_join(code, token, nickname, preferred = -1) -> void:
 	var peer_id = get_tree().get_rpc_sender_id()
-	if not _server or _peer_slots.has(peer_id):
+	if not _server or _peer_slots.has(peer_id) or typeof(nickname) != TYPE_STRING:
 		return
 	if code != room_code:
 		rpc_id(peer_id, "_receive_rejection", "招待コードが一致しません")
@@ -254,7 +360,9 @@ master func _request_join(code, token) -> void:
 		for i in range(_members.size()):
 			if _members[i].empty() and not _cpu_slots[i]:
 				slot = i
-				_members[i] = {"token": _random_token(16), "ready": false}
+				if typeof(preferred) == TYPE_INT and preferred >= 0:
+					_assign_character(i, preferred)
+				_members[i] = {"token": _random_token(16), "ready": false, "nickname": clean_name(nickname)}
 				break
 	if slot == -1:
 		rpc_id(peer_id, "_receive_rejection", "ルームが満員か、対戦中です")
@@ -345,6 +453,13 @@ puppet func _receive_token(token: String) -> void:
 
 
 puppet func _receive_lobby(data: Dictionary) -> void:
+	# Only a confirmed manual selection replaces the preference, never a fallback.
+	var assigned = data.characters[data.slot]
+	if _requested_character == assigned:
+		_remember_character(assigned)
+		_requested_character = -1
+	if mode == "connecting" and _preferred_character >= 0 and assigned != _preferred_character:
+		data.message = "保存したキャラは使用中のため、別のキャラで参加しました"
 	mode = "online"
 	lobby = data
 	player_slot = data.slot
