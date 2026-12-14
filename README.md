@@ -39,6 +39,16 @@ Linuxでは、このディレクトリから `./run.sh` で起動します。God
 
 専用サーバーはUDPを使い、1ルームを管理します。結果画面で参加者が「ルームへ戻る」を押すと、全員が次の試合の準備に戻ります。
 
+## Debian 13版（amd64）
+
+ビルド済みのゲームは `./export/deep-relay-debian13-amd64` で起動できます。ゲームデータは実行ファイルに含まれています。Godotのインストールは不要です。配布用の `export/deep-relay-debian13-amd64.tar.gz` には操作マニュアルとフォントのライセンスも含まれます。
+
+再ビルドにはGodot 3.6のエディター、Linux用の書き出しテンプレート、binutilsとデスクトップ環境が必要です。テンプレートを標準の場所にインストールした場合は `./build_debian.sh` を実行します。テンプレートのアーカイブから直接作成する場合は、unzipを用意し、次のように指定します。
+
+```sh
+GODOT_TEMPLATES=/path/to/Godot_v3.6-stable_export_templates.tpz ./build_debian.sh
+```
+
 ## Android版
 
 横画面のスマートフォン用です。次のコマンドで、配布用のAPKを `export/` に書き出します。

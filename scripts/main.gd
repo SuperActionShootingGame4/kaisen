@@ -91,6 +91,7 @@ var name_field
 var address_field
 var code_field
 var depth_field
+var player_name_font: DynamicFont
 var board_view
 var board = BOARD
 var view = VIEW
@@ -142,6 +143,9 @@ func _ready() -> void:
 	# The second shared floor has an even number, so the example includes a shop.
 	preview = Dungeon.generate(rng, Dungeon.PRIVATE_FLOORS + 2)
 	preview_from = _best_preview()
+	player_name_font = _font(13).duplicate()
+	player_name_font.outline_size = 2
+	player_name_font.outline_color = BG
 	_load_player_sprites()
 	for kind in Catalog.ENEMIES:
 		enemy_sprites[kind] = PixelArt.enemy_frames(kind)
@@ -1224,14 +1228,27 @@ func _draw_board() -> void:
 	for actor in state.actors:
 		if actor.npc:
 			_draw_enemy(actor, elapsed)
+	var sprites = {}
 	for actor in state.actors:
 		if not actor.npc:
-			_draw_player(actor, elapsed)
+			sprites[actor.id] = _draw_player(actor, elapsed)
+	var target_player = -1
+	if not attack.empty():
+		for actor in state.actors:
+			if not actor.npc and actor.pos == tile:
+				target_player = actor.id
+		if target_player == -1:
+			overlay.draw_rect(_actor_hitbox(tile).grow(2), RED, false, 2)
+	_draw_log()
+	var occupied = sprites.values()
+	for id in sprites:
+		var label = _name_bounds(sprites[id], state.names[id], occupied)
+		occupied.append(label)
+		if id == target_player:
+			overlay.draw_line(Vector2(label.position.x, label.end.y), label.end, RED, 2)
+		overlay.draw_string(player_name_font, label.position + Vector2(2, 13), state.names[id], PLAYER_COLORS[id])
 	for actor in state.actors:
 		_draw_hits(actor, elapsed)
-	if not attack.empty():
-		overlay.draw_rect(_actor_hitbox(tile).grow(2), RED, false, 2)
-	_draw_log()
 
 
 # Cache wrapped lines when a turn or a chat message arrives.
@@ -1312,8 +1329,10 @@ func _draw_marker(canvas: CanvasItem, origin: Vector2, size: int, color: Color, 
 	if (kind == "gate" or kind == "down") and color != CYAN:
 		tint = Color(0.46, 0.52, 0.56)
 	canvas.draw_texture_rect(icons[kind], Rect2(at, Vector2.ONE * width), false, tint)
-	# Keep the tile identifiable when a player stands over the icon.
 	if size == CELL:
+		for actor in state.actors:
+			if not actor.npc and _tile_origin(actor.pos) == origin:
+				return
 		canvas.draw_rect(Rect2(origin + Vector2(3, 3), Vector2(38, 38)), color, false, 1.5)
 
 
@@ -1359,30 +1378,47 @@ func _draw_beam(from: Vector2, to: Vector2, tint: Color) -> void:
 
 func _draw_hits(actor: Dictionary, elapsed: float) -> void:
 	if not actor.npc and actor.leveled and elapsed < LEVEL_UP_SECONDS:
-		var top = _tile_origin(actor.pos) + Vector2(-8, 2 - 12.0 * elapsed / LEVEL_UP_SECONDS)
+		var top = _tile_origin(actor.pos) + Vector2(-8, -16 - 12.0 * elapsed / LEVEL_UP_SECONDS)
 		overlay.draw_string(_font(14, true), top + Vector2(1, 1), "LEVEL UP", BG)
 		overlay.draw_string(_font(14, true), top, "LEVEL UP", CYAN)
 	if actor.hurt <= 0 or elapsed >= DAMAGE_SECONDS:
 		return
 	var rise = 14.0 * elapsed / DAMAGE_SECONDS
-	var at = _tile_origin(actor.pos) + Vector2(25, 16 - rise)
+	var at = _tile_origin(actor.pos) + Vector2(25, (16 if actor.npc else 25) - rise)
 	overlay.draw_string(_font(17, true), at + Vector2(1, 1), "-%d" % actor.hurt, BG)
 	overlay.draw_string(_font(17, true), at, "-%d" % actor.hurt, GOLD if actor.npc else RED)
 
 
-func _draw_player(actor: Dictionary, elapsed: float) -> void:
+func _draw_player(actor: Dictionary, elapsed: float) -> Rect2:
 	var scale = 2
 	var size = Vector2(PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE) * scale
 	var pose = _player_pose(actor, elapsed, scale)
 	var at = _tile_origin(actor.pos) + Vector2(22, 22) - size * 0.5 + pose.offset
-	if actor.id == state.slot:
-		overlay.draw_rect(Rect2(at, size).grow(1), TEXT, false)
 	_draw_player_sprite(overlay, actor.id, at, scale, actor.facing, pose.frame)
 	if pose.strike:
 		_draw_strike(at + size * 0.5, actor, scale)
-	var badge = _tile_origin(actor.pos) + Vector2(2, 2) + pose.offset
-	overlay.draw_rect(Rect2(badge, Vector2(10, 12)), DEEP)
-	overlay.draw_string(_font(12, true), badge + Vector2(1, 10), str(actor.id + 1), PLAYER_COLORS[actor.id])
+	return Rect2(at, size)
+
+
+# Keep the full name visible, stacking labels when nearby players share a row.
+func _name_bounds(sprite: Rect2, nickname: String, occupied: Array) -> Rect2:
+	var width = ceil(player_name_font.get_string_size(nickname).x) + 4
+	var center = sprite.position.x + sprite.size.x * 0.5
+	var x = clamp(round(center - width * 0.5), board.x, board.x + view.x * CELL - width)
+	var bounds = Rect2(x, sprite.position.y - 16, width, 16)
+	for direction in [-1, 1]:
+		if direction == 1:
+			bounds.position.y = sprite.end.y
+		while bounds.position.y >= board.y and bounds.end.y <= board.y + view.y * CELL:
+			var clear = true
+			for other in occupied:
+				if bounds.intersects(other):
+					bounds.position.y = other.position.y - bounds.size.y if direction < 0 else other.end.y
+					clear = false
+					break
+			if clear:
+				return bounds
+	return bounds
 
 
 func _player_pose(actor: Dictionary, elapsed: float, scale: int) -> Dictionary:
