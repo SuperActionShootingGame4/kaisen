@@ -242,7 +242,7 @@ func _gain_xp(player: Dictionary, amount: int) -> void:
 	var before = player.level
 	player.xp += amount
 	player.note += "  EXP+%d" % amount
-	player.log[-1] += "  EXP+%d" % amount
+	player.log[-1].text += "  EXP+%d" % amount
 	while player.level < Catalog.MAX_LEVEL and player.xp >= Catalog.xp_to_next(player.level):
 		player.xp -= Catalog.xp_to_next(player.level)
 		player.level += 1
@@ -313,12 +313,12 @@ func _move(player: Dictionary, data: Dictionary, dest: Vector2) -> void:
 				other = _player_at(player.floor, dest)
 		if not other.empty():
 			if not waiting:
-				_say(player, "他のプレイヤーがいて進めない")
+				_say(player, "他のプレイヤーがいて進めない", other.id)
 				return
 			other.facing = player.pos - dest
 			other.motion = MOTION_WALK
 			other.pos = player.pos
-			_say(other, "%sと入れ替わった" % names[player.id])
+			_say(other, "%sと入れ替わった" % names[player.id], player.id)
 	player.facing = dest - player.pos
 	player.motion = MOTION_WALK
 	player.pos = dest
@@ -441,9 +441,9 @@ func _attack(player: Dictionary, data: Dictionary, id: int) -> void:
 			if Catalog.reaches(data.cells, player.pos, target.pos, weapon.range):
 				_set_attack_motion(player, target.pos)
 				var amount = max(1, _attack_power(player) - _defense(target))
-				_log(target, "%sから %d ダメージ" % [names[player.id], amount])
+				_log(target, "%sから %d ダメージ" % [names[player.id], amount], player.id)
 				_damage(target, amount)
-				_say(player, "%sに %d ダメージ" % [names[id], amount])
+				_say(player, "%sに %d ダメージ" % [names[id], amount], id)
 				return
 		_say(player, "攻撃対象が射程外")
 		return
@@ -513,15 +513,19 @@ func _pickup(player: Dictionary, data: Dictionary, id: int) -> void:
 
 
 # The note shows the latest result in the status card; the log keeps the last few of them.
-func _say(player: Dictionary, text: String) -> void:
+func _say(player: Dictionary, text: String, slot: int = -1) -> void:
 	player.note = text
-	_log(player, text)
+	_log(player, text, slot)
 
 
-func _log(player: Dictionary, text: String) -> void:
-	player.log.append("T%d  %s" % [turn, text])
-	while player.log.size() > LOG_LINES:
-		player.log.pop_front()
+func _log(player: Dictionary, text: String, slot: int = -1) -> void:
+	append_log(player.log, {"text": "T%d  %s" % [turn, text], "slot": slot})
+
+
+static func append_log(entries: Array, line: Dictionary) -> void:
+	entries.append(line)
+	while entries.size() > LOG_LINES:
+		entries.pop_front()
 
 
 func _damage(player: Dictionary, amount: int) -> void:
@@ -545,7 +549,7 @@ func _damage(player: Dictionary, amount: int) -> void:
 		_say(player, "脱落")
 		for other in players:
 			if other.id != player.id:
-				_log(other, "%sが脱落" % names[player.id])
+				_log(other, "%sが脱落" % names[player.id], player.id)
 
 
 func _alive_count() -> int:

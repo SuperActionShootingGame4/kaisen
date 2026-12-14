@@ -1,5 +1,6 @@
 extends Node
 
+signal chat_received(number, line)
 signal changed
 signal snapshot_received(data)
 signal decisions_received(turn, decided)
@@ -7,6 +8,7 @@ signal decisions_received(turn, decided)
 const MatchGame = preload("res://scripts/match.gd")
 const DEFAULT_PORT = 24636
 
+const CHAT_LIMIT = 64
 const NAME_LIMIT = 16
 const PROFILE_PATH = "user://player.cfg"
 var _preferred_character = -1
@@ -242,6 +244,44 @@ func return_after_match() -> void:
 		rpc_id(1, "_request_lobby")
 	else:
 		leave()
+
+
+func send_chat(number: int, text: String) -> void:
+	if mode == "solo":
+		_post_chat(number, player_slot, text)
+	elif mode == "online":
+		rpc_id(1, "_request_chat", number, text)
+
+
+master func _request_chat(number, text) -> void:
+	var peer_id = get_tree().get_rpc_sender_id()
+	if not _server or not _peer_slots.has(peer_id):
+		return
+	if typeof(number) == TYPE_INT and typeof(text) == TYPE_STRING:
+		_post_chat(number, _peer_slots[peer_id], text)
+
+
+func _post_chat(number: int, slot: int, text: String) -> void:
+	if match_game == null or match_game.finished or number != match_game.number:
+		return
+	if text.length() > CHAT_LIMIT:
+		return
+	var body = text.replace("\r", " ").replace("\n", " ").replace("\t", " ").strip_edges()
+	if body.empty():
+		return
+	var line = {"text": match_game.names[slot] + "：" + body, "slot": slot}
+	for player in match_game.players:
+		MatchGame.append_log(player.log, line)
+	# Avoid re-sending the turn snapshot, which would reset animations and input.
+	if _server:
+		for peer_id in _peer_slots:
+			rpc_id(peer_id, "_receive_chat", number, line)
+	else:
+		emit_signal("chat_received", number, line)
+
+
+puppet func _receive_chat(number: int, line: Dictionary) -> void:
+	emit_signal("chat_received", number, line)
 
 
 func send_action(number: int, turn: int, action: Dictionary) -> void:

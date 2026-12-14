@@ -83,6 +83,10 @@ var walk_blocked = false
 var selection_text = ""
 var received_at = 0
 var pointer = Vector2(-1, -1)
+var chat_panel: Panel
+var chat_field: LineEdit
+var chat_count: Label
+var log_rows = []
 var name_field
 var address_field
 var code_field
@@ -121,6 +125,7 @@ func _ready() -> void:
 			_run_server(arg)
 			return
 	session.load_profile()
+	session.connect("chat_received", self, "_chat_received")
 	session.connect("changed", self, "_session_changed")
 	session.connect("snapshot_received", self, "_snapshot")
 	session.connect("decisions_received", self, "_decisions")
@@ -143,6 +148,7 @@ func _ready() -> void:
 	for id in PixelArt.ICONS:
 		icons[id] = PixelArt.icon(id)
 	_create_map()
+	_create_chat()
 	# The preview shows the visible wall and floor tiles.
 	for id in range(2):
 		preview_tiles.append(_tile_texture(id, PREVIEW_CELL))
@@ -227,7 +233,7 @@ func _shift(offset: Vector2) -> void:
 	draw_set_transform(offset, 0, Vector2.ONE)
 
 
-func _field(bounds: Rect2, initial: String, limit: int) -> LineEdit:
+func _field(bounds: Rect2, initial: String, limit: int, parent: Control = null) -> LineEdit:
 	var field = LineEdit.new()
 	field.text = initial
 	field.max_length = limit
@@ -244,10 +250,83 @@ func _field(bounds: Rect2, initial: String, limit: int) -> LineEdit:
 		field.add_stylebox_override(theme_name, border)
 	# The default minimum width would stretch the depth field over its "+" button.
 	field.add_constant_override("minimum_spaces", 0)
-	add_child(field)
+	(parent if parent != null else self).add_child(field)
 	field.rect_position = bounds.position
 	field.rect_size = bounds.size
 	return field
+
+
+func _create_chat() -> void:
+	chat_panel = Panel.new()
+	chat_panel.rect_size = Vector2(560, 104)
+	var style = StyleBoxFlat.new()
+	style.bg_color = PANEL
+	style.border_color = CYAN
+	style.set_border_width_all(1)
+	chat_panel.add_stylebox_override("panel", style)
+	add_child(chat_panel)
+	chat_panel.hide()
+	var heading = Label.new()
+	heading.text = "全員にチャット"
+	heading.add_font_override("font", _font(17))
+	heading.rect_position = Vector2(14, 9)
+	chat_panel.add_child(heading)
+	chat_count = Label.new()
+	chat_count.add_font_override("font", _font(17))
+	chat_count.rect_position = Vector2(439, 9)
+	chat_panel.add_child(chat_count)
+	chat_field = _field(Rect2(12, 44, 364, 46), "", Session.CHAT_LIMIT, chat_panel)
+	chat_field.add_font_override("font", _font(19))
+	chat_field.placeholder_text = "メッセージを入力"
+	chat_field.connect("text_changed", self, "_update_chat_count")
+	chat_field.connect("text_entered", self, "_submit_chat")
+	for i in range(2):
+		var button = Button.new()
+		button.text = "送信" if i == 0 else "閉じる"
+		button.add_font_override("font", _font(18))
+		button.focus_mode = Control.FOCUS_NONE
+		button.rect_position = Vector2(385 + i * 86, 44)
+		button.rect_size = Vector2(78, 46)
+		button.connect("pressed", self, "_submit_chat" if i == 0 else "_close_chat")
+		chat_panel.add_child(button)
+
+
+func _update_chat_count(text: String) -> void:
+	chat_count.text = "%d / %d文字" % [text.length(), Session.CHAT_LIMIT]
+
+
+func _open_chat() -> void:
+	pressed_at = 0
+	_update_chat_count(chat_field.text)
+	chat_panel.rect_position = board + Vector2((view.x * CELL - chat_panel.rect_size.x) / 2, 12)
+	chat_panel.show()
+	chat_field.grab_focus()
+	if touch:
+		OS.show_virtual_keyboard(chat_field.text)
+
+
+func _close_chat() -> void:
+	if not chat_panel.visible:
+		return
+	chat_field.release_focus()
+	chat_field.clear()
+	chat_panel.hide()
+	if touch:
+		OS.hide_virtual_keyboard()
+
+
+func _submit_chat(_value: String = "") -> void:
+	var text = chat_field.text.strip_edges()
+	if not chat_panel.visible or text.empty():
+		return
+	session.send_chat(state.number, text)
+	_close_chat()
+
+
+func _chat_received(number: int, line: Dictionary) -> void:
+	if not state.empty() and state.number == number and not state.finished:
+		MatchGame.append_log(state.log, line)
+		_wrap_log()
 
 
 func _font(size: int, mono: bool = false) -> DynamicFont:
@@ -581,6 +660,7 @@ func _draw_timer(top_right: Vector2, scale: float, milliseconds: int, tint: Colo
 
 
 func _draw_game() -> void:
+	_button(Rect2(990, 19, 162, 46), "C  チャット", "chat")
 	_label(Vector2(48, 128), "B%02dF" % state.floor, 34, TEXT, true)
 	_label(Vector2(175, 125), "最深 B%02dF" % state.depth, 19, MUTED)
 	var remaining = _milliseconds_left()
@@ -699,7 +779,9 @@ func _draw_touch_buttons(area: Rect2) -> void:
 		status += "\n他のプレイヤー待ち"
 	_paragraph(area.position + Vector2(0, 66), status if alive else "試合終了まで待機", area.size.x, 17, CYAN, 3)
 	var asking = OS.get_ticks_msec() < leave_until
-	_touch_button(Rect2(area.end.x - 118, area.position.y, 118, 36), "本当に終了" if asking else "終了", "", "ask_leave", true, asking)
+	var half = (area.size.x - 8) * 0.5
+	_touch_button(Rect2(area.position, Vector2(half, 36)), "チャット", "", "chat", true, false)
+	_touch_button(Rect2(area.end.x - half, area.position.y, half, 36), "本当に終了" if asking else "終了", "", "ask_leave", true, asking)
 	var gap = 10
 	var size = Vector2((area.size.x - gap) * 0.5, 138)
 	var specs = [
@@ -1152,15 +1234,32 @@ func _draw_board() -> void:
 	_draw_log()
 
 
-# The latest results in the top right corner of the map, newest at the bottom.
+# Cache wrapped lines when a turn or a chat message arrives.
+func _wrap_log() -> void:
+	log_rows.clear()
+	var font = _font(15)
+	var width = min(480, view.x * CELL - 24)
+	for entry in state.log:
+		var tint = PLAYER_COLORS[entry.slot] if entry.slot >= 0 else TEXT
+		var row = ""
+		for ch in entry.text:
+			if font.get_string_size(row + ch).x > width:
+				log_rows.append([row, tint])
+				row = ""
+			row += ch
+		log_rows.append([row, tint])
+	while log_rows.size() > MatchGame.LOG_LINES:
+		log_rows.pop_front()
+
+
 func _draw_log() -> void:
 	var font = _font(15)
-	for i in range(state.log.size()):
-		var width = font.get_string_size(state.log[i]).x
-		var at = board + Vector2(view.x * CELL - width - 12, 8 + i * 21)
-		# The dark strip keeps the text readable on the light walls.
-		overlay.draw_rect(Rect2(at - Vector2(6, 0), Vector2(width + 12, 21)), Color(DEEP.r, DEEP.g, DEEP.b, 0.6))
-		overlay.draw_string(font, at + Vector2(0, 16), state.log[i], Color(1, 1, 1, 0.6))
+	var at = board + Vector2(12, view.y * CELL - 8 - log_rows.size() * 21)
+	for row in log_rows:
+		var width = font.get_string_size(row[0]).x
+		overlay.draw_rect(Rect2(at - Vector2(6, 0), Vector2(width + 12, 21)), Color(DEEP.r, DEEP.g, DEEP.b, 0.76))
+		overlay.draw_string(font, at + Vector2(0, 16), row[0], row[1])
+		at.y += 21
 
 
 # Supplies are drawn before the actors, so whoever stands on them covers them.
@@ -1461,6 +1560,7 @@ func _milliseconds_left() -> int:
 
 
 func _session_changed() -> void:
+	_close_chat()
 	actions.clear()
 	state = {}
 	equip_open = false
@@ -1481,7 +1581,10 @@ func _snapshot(data: Dictionary) -> void:
 		_stop_walk()
 	if state.empty() or state.number != data.number or data.finished or data.hp <= 0:
 		equip_open = false
+	if state.empty() or state.number != data.number or data.finished:
+		_close_chat()
 	state = data
+	_wrap_log()
 	candidates.clear()
 	selection_text = ""
 	received_at = OS.get_ticks_msec()
@@ -1570,6 +1673,16 @@ func _sync_board() -> void:
 func _input(event: InputEvent) -> void:
 	if _server_only or session == null:
 		return
+	if chat_panel.visible:
+		if event is InputEventKey and event.pressed and event.scancode == KEY_ESCAPE:
+			_close_chat()
+			get_tree().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_C:
+		if not state.empty() and not state.finished:
+			get_tree().set_input_as_handled()
+			_open_chat()
+		return
 	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT:
 		pointer = get_local_mouse_position()
 		if event.pressed:
@@ -1640,6 +1753,9 @@ func _command(key: String) -> void:
 func _notification(what: int) -> void:
 	if what != MainLoop.NOTIFICATION_WM_GO_BACK_REQUEST or session == null:
 		return
+	if chat_panel != null and chat_panel.visible:
+		_close_chat()
+		return
 	if state.empty():
 		var field = get_focus_owner()
 		if field is LineEdit:
@@ -1703,6 +1819,9 @@ func _choose_gear(kind: String, index: int) -> void:
 
 
 func _on_button(intent: String) -> void:
+	if intent == "chat":
+		_open_chat()
+		return
 	if intent == "characters":
 		if get_focus_owner() is LineEdit:
 			get_focus_owner().release_focus()
