@@ -2,10 +2,14 @@ extends Reference
 
 const Dungeon = preload("res://scripts/dungeon.gd")
 const Catalog = preload("res://scripts/catalog.gd")
-const TURN_MS = 1000
+# A turn ends as soon as everyone has decided, or at the latest after TURN_MS.
+# MIN_TURN_MS leaves time to see the moves when all decisions are instant, as while auto-walking.
+const TURN_MS = 13000
+const MIN_TURN_MS = 500
 const MIN_DEPTH = 8
 const MAX_DEPTH = 255
-const PVP_FLOOR = 5
+const MIN_TURNS = 1200
+const TURNS_PER_FLOOR = 150
 const MAX_HP = Catalog.BASE_HP
 const CPU_MIN_LEVEL = 1
 const CPU_MAX_LEVEL = 16
@@ -21,16 +25,20 @@ const MOTION_WALK = 1
 const MOTION_ATTACK = 2
 const DETECT_RANGE = 4
 const STEALTH_RANGE = 2
+const LOG_LINES = 8
 const CPU_DETOUR = 6
 
 var floors = []
 var players = []
 var order = []
 var inputs = {}
+var resolved = {}
+# Slots of disconnected players; the others do not wait for them.
+var absent = {}
 var rng = RandomNumberGenerator.new()
 var number = 0
 var turn = 1
-var turn_limit = 300
+var turn_limit = MIN_TURNS
 var deadline = 0
 var winner = -1
 var finished = false
@@ -38,11 +46,11 @@ var next_loot = 1000
 var cpu_level = CPU_DEFAULT_LEVEL
 
 
-func begin(depth: int, match_number: int, cpu_count: int, now: int, level: int = CPU_DEFAULT_LEVEL) -> bool:
+func begin(depth: int, match_number: int, cpu_slots: Array, now: int, level: int = CPU_DEFAULT_LEVEL) -> bool:
 	if depth < MIN_DEPTH or depth > MAX_DEPTH:
 		return false
 	number = match_number
-	turn_limit = int(max(300, depth * 30))
+	turn_limit = int(max(MIN_TURNS, depth * TURNS_PER_FLOOR))
 	cpu_level = int(clamp(level, CPU_MIN_LEVEL, CPU_MAX_LEVEL))
 	rng.randomize()
 	for floor_number in range(1, depth + 1):
@@ -52,46 +60,75 @@ func begin(depth: int, match_number: int, cpu_count: int, now: int, level: int =
 		floors.append(zones)
 	for i in range(4):
 		order.append(i)
-		players.append({"id": i, "cpu": cpu_count > 0 and i >= 4 - cpu_count,
+		players.append({"id": i, "cpu": cpu_slots[i], "net": 0, "held": false,
 			"floor": 0, "pos": floors[0][i].entry, "hp": MAX_HP,
 			"gold": 10, "packs": 1, "seen": {}, "level": 1, "xp": 0, "leveled": false, "expert_floor": -1, "expert": false,
 			"weapon": Catalog.START_WEAPON, "armor": Catalog.START_ARMOR, "bag": [],
 			"facing": Vector2.DOWN, "motion": MOTION_IDLE, "strike": floors[0][i].entry,
-			"note": "", "hurt": 0})
+			"note": "", "log": [], "hurt": 0})
 	Dungeon.rng_shuffle(order, rng)
 	deadline = now + TURN_MS
 	return true
 
 
-func submit(slot: int, match_number: int, input_turn: int, sequence: int, action: Dictionary, now: int) -> void:
+func submit(slot: int, match_number: int, input_turn: int, sequence: int, action: Dictionary, now: int) -> bool:
 	if finished or match_number != number or input_turn != turn or now > deadline:
-		return
+		return false
 	if slot < 0 or slot >= players.size() or players[slot].hp <= 0 or players[slot].cpu:
-		return
+		return false
 	if inputs.has(slot) and sequence <= inputs[slot].sequence:
-		return
+		return false
 	var kind = action.get("kind", "")
-	if not kind in ["wait", "move", "attack", "pickup", "buy", "heal", "stairs", "equip", "drop"]:
-		return
+	if not kind in ["think", "wait", "move", "attack", "pickup", "buy", "heal", "stairs", "equip", "drop"]:
+		return false
 	if kind == "move":
 		var target = action.get("pos")
 		if typeof(target) != TYPE_VECTOR2 or not Dungeon.DIRECTIONS.has(target - players[slot].pos):
-			return
+			return false
 	if kind in ["attack", "pickup"] and typeof(action.get("id")) != TYPE_INT:
-		return
+		return false
 	if kind in ["equip", "drop"] and (typeof(action.get("index")) != TYPE_INT or typeof(action.get("gear")) != TYPE_STRING):
-		return
-	inputs[slot] = {"sequence": sequence, "action": action}
+		return false
+	# "think" takes back an earlier choice: the player waits this turn unless another action follows.
+	var decided = kind != "think"
+	inputs[slot] = {"sequence": sequence, "action": action if decided else {"kind": "wait"}, "decided": decided}
+	return true
+
+
+# One entry per player: whether the turn no longer has to wait for that player.
+func decisions() -> Array:
+	var result = []
+	for player in players:
+		result.append(player.cpu or player.hp <= 0 or absent.has(player.id)
+			or (inputs.has(player.id) and inputs[player.id].decided))
+	return result
+
+
+func _turn_over(now: int) -> bool:
+	if now >= deadline:
+		return true
+	if now < deadline - TURN_MS + MIN_TURN_MS or decisions().has(false):
+		return false
+	# With every person disconnected, keep the slow pace so that they can come back in time.
+	var people = 0
+	var gone = 0
+	for player in players:
+		if not player.cpu:
+			people += 1
+			gone += int(absent.has(player.id))
+	return people == 0 or gone < people
 
 
 func advance(now: int) -> bool:
-	if finished or now < deadline:
+	if finished or not _turn_over(now):
 		return false
 	for player in players:
 		player.motion = MOTION_IDLE
 		player.note = ""
 		player.hurt = 0
 		player.leveled = false
+		player.held = player.net > 0
+		player.net = int(max(0, player.net - 1))
 	for zones in floors:
 		for zone in zones:
 			for enemy in zone.enemies:
@@ -102,11 +139,9 @@ func advance(now: int) -> bool:
 		var player = players[slot]
 		if player.cpu and player.hp > 0:
 			inputs[slot] = {"action": _cpu_action(player)}
+	resolved.clear()
 	for slot in order:
-		var player = players[slot]
-		if player.hp <= 0 or not inputs.has(slot):
-			continue
-		_apply(player, inputs[slot].action)
+		_resolve(slot)
 		if finished:
 			return true
 	_enemy_phase()
@@ -144,7 +179,7 @@ func floor_view(slot: int, now: int) -> Dictionary:
 			if motion == MOTION_WALK and not current.has(other.pos - other.facing):
 				motion = MOTION_IDLE
 			actors.append({"id": other.id, "pos": other.pos, "hp": other.hp, "npc": false,
-				"attackable": _pvp_allowed(player, other), "facing": other.facing, "motion": motion,
+				"attackable": _is_rival(player, other), "facing": other.facing, "motion": motion,
 				"strike": other.strike, "weapon": other.weapon, "armor": other.armor, "hurt": other.hurt,
 				"level": other.level, "leveled": other.leveled})
 	for enemy in data.enemies:
@@ -160,6 +195,10 @@ func floor_view(slot: int, now: int) -> Dictionary:
 	for item in data.loot:
 		if current.has(item.pos):
 			loot.append(item)
+	var traps = []
+	for trap in data.traps:
+		if trap.revealed and known.has(trap.pos):
+			traps.append({"pos": trap.pos, "kind": trap.kind})
 	var standings = []
 	for other in players:
 		standings.append({"id": other.id, "floor": other.floor + 1, "alive": other.hp > 0, "cpu": other.cpu, "level": other.level})
@@ -167,21 +206,24 @@ func floor_view(slot: int, now: int) -> Dictionary:
 	var armor = Catalog.gear(player.armor)
 	return {"number": number, "turn": turn, "milliseconds": max(0, deadline - now),
 		"turn_limit": turn_limit,
-		"order": order.duplicate(), "slot": slot, "pos": player.pos, "hp": player.hp, "gold": player.gold,
+		"order": order.duplicate(), "decided": decisions(), "slot": slot, "pos": player.pos, "hp": player.hp, "gold": player.gold,
 		"max_hp": _max_hp(player), "weapon": player.weapon, "armor": player.armor, "bag": player.bag.duplicate(),
 		"level": player.level, "xp": player.xp, "xp_next": Catalog.xp_to_next(player.level),
 		"atk": _attack_power(player), "range": weapon.range, "def": armor.def, "stealth": armor.stealth,
 		"packs": player.packs, "floor": depth + 1, "depth": floors.size(), "cells": view,
-		"visible": current, "actors": actors, "loot": loot, "players": standings,
+		"visible": current, "actors": actors, "loot": loot, "traps": traps, "players": standings,
 		"entry": data.entry if known.has(data.entry) else null,
 		"exit": data.exit if known.has(data.exit) else null,
 		"shop": data.shop if current.has(data.shop) else null, "stock": data.stock if current.has(data.shop) else 0,
-		"boss": _boss_alive(data), "cpu_level": cpu_level, "finished": finished, "winner": winner, "note": player.note, "hurt": player.hurt}
+		"boss": _boss_alive(data), "cpu_level": cpu_level, "finished": finished, "winner": winner, "note": player.note, "log": player.log.duplicate(), "hurt": player.hurt}
 
 
 func _zone(player: Dictionary) -> Dictionary:
-	var slot = player.id if player.floor < Dungeon.PRIVATE_FLOORS else 0
-	return floors[player.floor][slot]
+	return floors[player.floor][_zone_index(player.id, player.floor)]
+
+
+func _zone_index(slot: int, floor_index: int) -> int:
+	return slot if floor_index < Dungeon.PRIVATE_FLOORS else 0
 
 
 func _max_hp(player: Dictionary) -> int:
@@ -198,6 +240,7 @@ func _gain_xp(player: Dictionary, amount: int) -> void:
 	var before = player.level
 	player.xp += amount
 	player.note += "  EXP+%d" % amount
+	player.log[-1] += "  EXP+%d" % amount
 	while player.level < Catalog.MAX_LEVEL and player.xp >= Catalog.xp_to_next(player.level):
 		player.xp -= Catalog.xp_to_next(player.level)
 		player.level += 1
@@ -209,9 +252,7 @@ func _gain_xp(player: Dictionary, amount: int) -> void:
 	var atk = Catalog.level_atk(player.level) - Catalog.level_atk(before)
 	player.hp += hp
 	player.leveled = true
-	player.note = "Lv%dに上昇  最大HP+%d" % [player.level, hp]
-	if atk > 0:
-		player.note += " 攻撃+%d" % atk
+	_say(player, "Lv%dに上昇  最大HP+%d%s" % [player.level, hp, " 攻撃+%d" % atk if atk > 0 else ""])
 
 
 func _defense(player: Dictionary) -> int:
@@ -226,24 +267,121 @@ static func _unit(offset: Vector2) -> Vector2:
 	return Vector2(sign(offset.x), sign(offset.y))
 
 
-func _pvp_allowed(player: Dictionary, target: Dictionary) -> bool:
-	return player.id != target.id and player.floor + 1 >= PVP_FLOOR and target.floor == player.floor and target.hp > 0
+func _is_rival(player: Dictionary, target: Dictionary) -> bool:
+	return player.id != target.id and target.floor == player.floor and target.hp > 0
+
+
+# Runs the input of one player; a player standing in the way may have been resolved earlier in the turn.
+func _resolve(slot: int) -> void:
+	if resolved.has(slot):
+		return
+	resolved[slot] = true
+	if players[slot].hp > 0 and inputs.has(slot):
+		_apply(players[slot], inputs[slot].action)
+
+
+func _player_at(floor_index: int, pos: Vector2) -> Dictionary:
+	for player in players:
+		if player.hp > 0 and player.floor == floor_index and player.pos == pos:
+			return player
+	return {}
+
+
+# Two players never share a tile. Whoever is about to walk on goes first, and players who walk into
+# each other or meet someone idle trade places, so nobody can seal a one-tile corridor.
+func _move(player: Dictionary, data: Dictionary, dest: Vector2) -> void:
+	if player.held:
+		_say(player, "ネットに絡まって動けない")
+		return
+	if Dungeon.distance(player.pos, dest) != 1 or not data.cells.has(dest) or not _enemy_at(data, dest).empty():
+		_say(player, "移動できない")
+		return
+	var other = _player_at(player.floor, dest)
+	if not other.empty():
+		var plan = inputs[other.id].action if inputs.has(other.id) else {"kind": "wait"}
+		var waiting = plan.kind == "wait" or (plan.kind == "move" and other.held)
+		if plan.kind == "move" and not other.held and not resolved.has(other.id):
+			if plan.pos == player.pos:
+				resolved[other.id] = true
+				waiting = true
+			else:
+				_resolve(other.id)
+				if finished:
+					return
+				other = _player_at(player.floor, dest)
+		if not other.empty():
+			if not waiting:
+				_say(player, "他のプレイヤーがいて進めない")
+				return
+			other.facing = player.pos - dest
+			other.motion = MOTION_WALK
+			other.pos = player.pos
+			_say(other, "P%dと入れ替わった" % (player.id + 1))
+	player.facing = dest - player.pos
+	player.motion = MOTION_WALK
+	player.pos = dest
+	if dest == data.exit and player.floor == floors.size() - 1:
+		winner = player.id
+		finished = true
+		return
+	for trap in data.traps:
+		if trap.pos == dest:
+			_spring(player, data, trap)
+			return
+
+
+func _spring(player: Dictionary, data: Dictionary, trap: Dictionary) -> void:
+	trap.revealed = true
+	match trap.kind:
+		Catalog.TRAP_SHOCK:
+			var amount = Catalog.shock_damage(player.floor + 1)
+			_say(player, "電撃床で %d ダメージ" % amount)
+			_damage(player, amount)
+		Catalog.TRAP_NET:
+			player.net = Catalog.NET_TURNS
+			_say(player, "拘束ネット  %dターン移動不可" % Catalog.NET_TURNS)
+		Catalog.TRAP_WARP:
+			player.pos = _landing(data, player.floor)
+			player.motion = MOTION_IDLE
+			_say(player, "転送装置で飛ばされた")
+		Catalog.TRAP_PIT:
+			player.floor += 1
+			player.pos = _landing(_zone(player), player.floor)
+			player.motion = MOTION_IDLE
+			_say(player, "落とし穴でB%dFへ落ちた" % (player.floor + 1))
+			_damage(player, Catalog.PIT_DAMAGE)
+
+
+func _is_free(data: Dictionary, floor_index: int, pos: Vector2) -> bool:
+	for trap in data.traps:
+		if trap.pos == pos:
+			return false
+	return pos != data.exit and _enemy_at(data, pos).empty() and _player_at(floor_index, pos).empty()
+
+
+# The entry, or the nearest free tile when other players are still standing there.
+func _arrival(data: Dictionary, floor_index: int) -> Vector2:
+	for pos in Dungeon.distances(data.cells, data.entry):
+		if _is_free(data, floor_index, pos):
+			return pos
+	return data.entry
+
+
+# A random free tile in the half of the floor that is farther from the exit.
+func _landing(data: Dictionary, floor_index: int) -> Vector2:
+	var steps = Dungeon.distances(data.cells, data.exit)
+	var options = []
+	for pos in steps:
+		if steps[pos] * 2 >= steps[data.entry] and _is_free(data, floor_index, pos):
+			options.append(pos)
+	return options[rng.randi_range(0, options.size() - 1)]
 
 
 func _apply(player: Dictionary, action: Dictionary) -> void:
 	var data = _zone(player)
 	match action.kind:
 		"move":
-			var dest = action.pos
-			if Dungeon.distance(player.pos, dest) == 1 and data.cells.has(dest) and _enemy_at(data, dest).empty():
-				player.facing = dest - player.pos
-				player.motion = MOTION_WALK
-				player.pos = dest
-				if dest == data.exit and player.floor == floors.size() - 1:
-					winner = player.id
-					finished = true
-			else:
-				player.note = "移動できない"
+			_move(player, data, action.pos)
 		"attack":
 			_attack(player, data, action.id)
 		"pickup":
@@ -253,23 +391,24 @@ func _apply(player: Dictionary, action: Dictionary) -> void:
 				player.gold -= 8
 				player.packs += 1
 				data.stock -= 1
-				player.note = "回復パックを購入"
+				_say(player, "回復パックを購入")
 			else:
-				player.note = "購入できない"
+				_say(player, "購入できない")
 		"heal":
 			if player.packs > 0 and player.hp < _max_hp(player):
 				player.packs -= 1
 				player.hp = min(_max_hp(player), player.hp + Catalog.pack_heal(_max_hp(player)))
-				player.note = "HPを回復"
+				_say(player, "HPを回復")
 			else:
-				player.note = "回復できない"
+				_say(player, "回復できない")
 		"stairs":
 			if player.floor < floors.size() - 1 and player.pos == data.exit:
+				var arrival = _arrival(floors[player.floor + 1][_zone_index(player.id, player.floor + 1)], player.floor + 1)
 				player.floor += 1
-				player.pos = _zone(player).entry
-				player.note = "B%dFに到着" % (player.floor + 1)
+				player.pos = arrival
+				_say(player, "B%dFに到着" % (player.floor + 1))
 			else:
-				player.note = "ここに下り階段はない"
+				_say(player, "ここに下り階段はない")
 		"equip":
 			var index = action.index
 			if index >= 0 and index < player.bag.size() and player.bag[index] == action.gear:
@@ -278,32 +417,33 @@ func _apply(player: Dictionary, action: Dictionary) -> void:
 				player.bag[index] = player[slot]
 				player[slot] = item
 				player.hp = min(player.hp, _max_hp(player))
-				player.note = "%sを装備" % Catalog.gear(item).name
+				_say(player, "%sを装備" % Catalog.gear(item).name)
 			else:
-				player.note = "装備できない"
+				_say(player, "装備できない")
 		"drop":
 			var index = action.index
 			if index >= 0 and index < player.bag.size() and player.bag[index] == action.gear:
 				var item = player.bag[index]
 				player.bag.remove(index)
 				_drop_loot(data, player.pos, "gear", 1, item)
-				player.note = "%sを捨てた" % Catalog.gear(item).name
+				_say(player, "%sを捨てた" % Catalog.gear(item).name)
 			else:
-				player.note = "捨てられない"
+				_say(player, "捨てられない")
 
 
 func _attack(player: Dictionary, data: Dictionary, id: int) -> void:
 	var weapon = Catalog.gear(player.weapon)
 	if id >= 0 and id < players.size():
 		var target = players[id]
-		if _pvp_allowed(player, target):
+		if _is_rival(player, target):
 			if Catalog.reaches(data.cells, player.pos, target.pos, weapon.range):
 				_set_attack_motion(player, target.pos)
 				var amount = max(1, _attack_power(player) - _defense(target))
+				_log(target, "P%dから %d ダメージ" % [player.id + 1, amount])
 				_damage(target, amount)
-				player.note = "P%dに %d ダメージ" % [id + 1, amount]
+				_say(player, "P%dに %d ダメージ" % [id + 1, amount])
 				return
-		player.note = "対人攻撃はB5Fから" if player.floor + 1 < PVP_FLOOR else "攻撃対象が射程外"
+		_say(player, "攻撃対象が射程外")
 		return
 	for enemy in data.enemies:
 		if enemy.id == id and enemy.hp > 0 and Catalog.reaches(data.cells, player.pos, enemy.pos, weapon.range):
@@ -313,13 +453,13 @@ func _attack(player: Dictionary, data: Dictionary, id: int) -> void:
 			enemy.hurt += amount
 			var name = Catalog.ENEMIES[enemy.kind].name
 			if enemy.hp == 0:
-				player.note = "%sを撃破" % name
+				_say(player, "%sを撃破" % name)
 				_gain_xp(player, enemy.xp)
 				_enemy_drops(data, enemy, player.floor + 1)
 			else:
-				player.note = "%sに %d ダメージ" % [name, amount]
+				_say(player, "%sに %d ダメージ" % [name, amount])
 			return
-	player.note = "攻撃対象が射程外"
+	_say(player, "攻撃対象が射程外")
 
 
 func _set_attack_motion(player: Dictionary, target: Vector2) -> void:
@@ -355,19 +495,31 @@ func _pickup(player: Dictionary, data: Dictionary, id: int) -> void:
 		if item.pos == player.pos and item.id == id:
 			if item.kind == "pack":
 				player.packs += item.amount
-				player.note = "回復パック ×%d を回収" % item.amount
+				_say(player, "回復パック ×%d を回収" % item.amount)
 			elif item.kind == "gear":
 				if player.bag.size() >= Catalog.BAG_LIMIT:
-					player.note = "所持品がいっぱい"
+					_say(player, "所持品がいっぱい")
 					return
 				player.bag.append(item.gear)
-				player.note = "%sを回収" % Catalog.gear(item.gear).name
+				_say(player, "%sを回収" % Catalog.gear(item.gear).name)
 			else:
 				player.gold += item.amount
-				player.note = "%d G を回収" % item.amount
+				_say(player, "%d G を回収" % item.amount)
 			data.loot.remove(i)
 			return
-	player.note = "足元に物資がない"
+	_say(player, "足元に物資がない")
+
+
+# The note shows the latest result in the status card; the log keeps the last few of them.
+func _say(player: Dictionary, text: String) -> void:
+	player.note = text
+	_log(player, text)
+
+
+func _log(player: Dictionary, text: String) -> void:
+	player.log.append("T%d  %s" % [turn, text])
+	while player.log.size() > LOG_LINES:
+		player.log.pop_front()
 
 
 func _damage(player: Dictionary, amount: int) -> void:
@@ -388,7 +540,10 @@ func _damage(player: Dictionary, amount: int) -> void:
 		player.armor = Catalog.START_ARMOR
 		player.packs = 0
 		player.gold = 0
-		player.note = "脱落"
+		_say(player, "脱落")
+		for other in players:
+			if other.id != player.id:
+				_log(other, "P%dが脱落" % (player.id + 1))
 
 
 func _alive_count() -> int:
@@ -418,7 +573,7 @@ func _enemy_phase() -> void:
 	for slot in order:
 		var player = players[slot]
 		if player.hp > 0:
-			var key = Vector2(player.floor, slot if player.floor < Dungeon.PRIVATE_FLOORS else 0)
+			var key = Vector2(player.floor, _zone_index(slot, player.floor))
 			if not groups.has(key):
 				groups[key] = []
 			groups[key].append(player)
@@ -501,8 +656,10 @@ func _enemy_strike(enemy: Dictionary, target: Dictionary, info: Dictionary) -> v
 		var taken = int(min(info.steal, target.gold))
 		target.gold -= taken
 		enemy.stolen += taken
-		target.note = "%sに %d G を盗まれた" % [info.name, taken]
-	_damage(target, max(1, enemy.power - _defense(target)))
+		_say(target, "%sに %d G を盗まれた" % [info.name, taken])
+	var amount = int(max(1, enemy.power - _defense(target)))
+	_log(target, "%sから %d ダメージ" % [info.name, amount])
+	_damage(target, amount)
 
 
 func _cpu_action(player: Dictionary) -> Dictionary:
@@ -528,7 +685,7 @@ func _cpu_action(player: Dictionary) -> Dictionary:
 	var rival = _cpu_rival(player, data)
 	if rival >= 0:
 		return {"kind": "attack", "id": rival}
-	var steps = _cpu_costs(player, data, goal) if _cpu_expert(player) else Dungeon.distances(data.cells, goal)
+	var steps = _cpu_costs(player, data, goal) if _cpu_expert(player) else Dungeon.distances(_cpu_cells(player, data), goal)
 	var weapon = Catalog.gear(player.weapon)
 	if weapon.range > 1:
 		for enemy in data.enemies:
@@ -550,6 +707,15 @@ func _cpu_action(player: Dictionary) -> Dictionary:
 				return {"kind": "move", "pos": next}
 			return {"kind": "attack", "id": enemy.id}
 	return {"kind": "wait"}
+
+
+# CPU players know as much about traps as everyone else: they only avoid the revealed ones.
+func _cpu_cells(player: Dictionary, data: Dictionary) -> Dictionary:
+	var cells = data.cells.duplicate()
+	for trap in data.traps:
+		if trap.revealed and trap.pos != player.pos:
+			cells.erase(trap.pos)
+	return cells
 
 
 # Rolled once per floor so that a CPU sticks to one plan while it crosses the floor.
@@ -591,7 +757,7 @@ func _cpu_rival(player: Dictionary, data: Dictionary) -> int:
 	if gate_open and steps[player.pos] == 1:
 		return -1
 	for other in players:
-		if not _pvp_allowed(player, other) \
+		if not _is_rival(player, other) \
 				or not Catalog.reaches(data.cells, player.pos, other.pos, Catalog.gear(player.weapon).range):
 			continue
 		var deadly = other.hp <= max(1, _attack_power(player) - _defense(other))
@@ -606,6 +772,7 @@ func _cpu_costs(player: Dictionary, data: Dictionary, goal: Vector2) -> Dictiona
 	for enemy in data.enemies:
 		if enemy.hp > 0:
 			fights[enemy.pos] = int(ceil(float(enemy.hp) / max(1, _attack_power(player) - enemy.def)))
+	var cells = _cpu_cells(player, data)
 	var costs = {goal: 0}
 	var queue = [goal]
 	while not queue.empty():
@@ -613,7 +780,7 @@ func _cpu_costs(player: Dictionary, data: Dictionary, goal: Vector2) -> Dictiona
 		var step = costs[pos] + 1 + fights.get(pos, 0)
 		for direction in Dungeon.DIRECTIONS:
 			var next = pos + direction
-			if data.cells.has(next) and step < costs.get(next, 99999):
+			if cells.has(next) and step < costs.get(next, 99999):
 				costs[next] = step
 				queue.append(next)
 	return costs
@@ -639,7 +806,7 @@ func _cpu_wants(player: Dictionary, item: Dictionary) -> bool:
 # The exit, unless useful loot lies within a short walk.
 func _cpu_goal(player: Dictionary, data: Dictionary) -> Vector2:
 	var goal = data.exit
-	var reach = Dungeon.distances(data.cells, player.pos, CPU_DETOUR)
+	var reach = Dungeon.distances(_cpu_cells(player, data), player.pos, CPU_DETOUR)
 	var closest = CPU_DETOUR + 1
 	for item in data.loot:
 		if reach.get(item.pos, closest) < closest and _cpu_wants(player, item):

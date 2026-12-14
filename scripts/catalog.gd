@@ -79,6 +79,21 @@ const ENEMIES = {
 		"steal": 0, "gold": 10, "gear": 100, "desc": "ゲートをふさぐボス。動かずに直線5マスを撃つ。倒すと道が開く。"}
 }
 
+# Traps stay hidden until somebody steps on them. floor: first floor where the trap can appear.
+const TRAP_SHOCK = "shock"
+const TRAP_NET = "net"
+const TRAP_WARP = "warp"
+const TRAP_PIT = "pit"
+const NET_TURNS = 2
+const PIT_DAMAGE = 2
+const FLOORS_PER_SHOCK = 20
+const TRAPS = {
+	"shock": {"name": "電撃床", "floor": 2, "desc": "踏むと感電する。深い階ほど痛い。防御力は効かない。"},
+	"net": {"name": "拘束ネット", "floor": 4, "desc": "踏むと2ターン移動できない。攻撃や道具は使える。"},
+	"warp": {"name": "転送装置", "floor": 6, "desc": "踏むと同じ階の別の場所へ飛ばされる。"},
+	"pit": {"name": "落とし穴", "floor": 11, "desc": "踏むと2ダメージを受けて次の階に落ちる。"}
+}
+
 
 static func gear(id: String) -> Dictionary:
 	return GEAR.get(id, GEAR[START_WEAPON])
@@ -132,6 +147,19 @@ static func pick_gear(rng: RandomNumberGenerator, tier: int, slot: String = "") 
 		if item.tier >= max(1, tier - 1) and item.tier <= tier and (slot.empty() or item.slot == slot):
 			pool.append(id)
 	return pool[rng.randi_range(0, pool.size() - 1)]
+
+
+static func pick_trap(rng: RandomNumberGenerator, number: int, last: bool) -> String:
+	var pool = []
+	for kind in TRAPS:
+		# There is nothing below the last floor to fall into.
+		if number >= TRAPS[kind].floor and not (last and kind == TRAP_PIT):
+			pool.append(kind)
+	return pool[rng.randi_range(0, pool.size() - 1)]
+
+
+static func shock_damage(number: int) -> int:
+	return 2 + int(number / FLOORS_PER_SHOCK)
 
 
 static func score(id: String) -> int:

@@ -2,6 +2,7 @@ extends Node
 
 signal changed
 signal snapshot_received(data)
+signal decisions_received(turn, decided)
 
 const MatchGame = preload("res://scripts/match.gd")
 const DEFAULT_PORT = 24636
@@ -18,10 +19,14 @@ var _depth = MatchGame.MIN_DEPTH
 var _match_number = 0
 var _sequence = 0
 var _members = [{}, {}, {}, {}]
+# Seats the room host handed to the CPU; their entry in _members stays empty.
+var _cpu_slots = [false, false, false, false]
+var _cpu_level = MatchGame.CPU_DEFAULT_LEVEL
 var _peer_slots = {}
 var _token = ""
 var _endpoint = ""
 var _connection_deadline = 0
+var _paused_at = 0
 
 
 func _ready() -> void:
@@ -39,11 +44,23 @@ func _process(_delta: float) -> void:
 		_publish_state(now)
 
 
+# A phone stops the app when it goes to the background; a solo match resumes with the time it had left.
+func _notification(what: int) -> void:
+	if what == MainLoop.NOTIFICATION_APP_PAUSED:
+		_paused_at = OS.get_ticks_msec()
+	elif what == MainLoop.NOTIFICATION_APP_RESUMED and _paused_at > 0:
+		var now = OS.get_ticks_msec()
+		if mode == "solo" and match_game != null and not match_game.finished:
+			match_game.deadline += now - _paused_at
+			_publish_state(now)
+		_paused_at = 0
+
+
 func start_solo(depth: int, cpu_level: int = MatchGame.CPU_DEFAULT_LEVEL) -> void:
 	_close_client()
 	player_slot = 0
 	mode = "solo"
-	_begin_match(depth, 3, cpu_level)
+	_begin_match(depth, [false, true, true, true], cpu_level)
 
 
 func host_server(port: int, code: String) -> int:
@@ -103,6 +120,16 @@ func set_depth(value: int) -> void:
 		rpc_id(1, "_request_depth", value)
 
 
+func set_slot_cpu(slot: int, cpu: bool) -> void:
+	if mode == "online":
+		rpc_id(1, "_request_slot_cpu", slot, cpu)
+
+
+func set_cpu_level(value: int) -> void:
+	if mode == "online":
+		rpc_id(1, "_request_cpu_level", value)
+
+
 func toggle_ready() -> void:
 	if mode == "online":
 		rpc_id(1, "_request_ready")
@@ -118,16 +145,17 @@ func return_after_match() -> void:
 func send_action(number: int, turn: int, action: Dictionary) -> void:
 	_sequence += 1
 	if mode == "solo" and match_game != null:
-		match_game.submit(player_slot, number, turn, _sequence, action, OS.get_ticks_msec())
+		if match_game.submit(player_slot, number, turn, _sequence, action, OS.get_ticks_msec()):
+			_publish_decisions()
 	elif mode == "online":
 		rpc_id(1, "_request_action", number, turn, _sequence, action)
 
 
-func _begin_match(depth: int, cpu_count: int, cpu_level: int = MatchGame.CPU_DEFAULT_LEVEL) -> void:
+func _begin_match(depth: int, cpu_slots: Array, cpu_level: int) -> void:
 	_match_number += 1
 	var game = MatchGame.new()
 	var now = OS.get_ticks_msec()
-	if not game.begin(depth, _match_number, cpu_count, now, cpu_level):
+	if not game.begin(depth, _match_number, cpu_slots, now, cpu_level):
 		if _server:
 			for member in _members:
 				if not member.empty():
@@ -151,13 +179,23 @@ func _publish_state(now: int) -> void:
 		emit_signal("snapshot_received", match_game.floor_view(player_slot, now))
 
 
+# Tells everyone who has decided, but not what they chose.
+func _publish_decisions() -> void:
+	var decided = match_game.decisions()
+	if _server:
+		for peer_id in _peer_slots:
+			rpc_id(peer_id, "_receive_decisions", match_game.turn, decided)
+	else:
+		emit_signal("decisions_received", match_game.turn, decided)
+
+
 func _publish_lobby(status: String = "") -> void:
 	var public_slots = []
 	for member in _members:
 		public_slots.append(null if member.empty() else member.ready)
 	for peer_id in _peer_slots:
 		rpc_id(peer_id, "_receive_lobby", {"slot": _peer_slots[peer_id], "depth": _depth,
-			"ready": public_slots, "code": room_code, "message": status})
+			"ready": public_slots, "cpu": _cpu_slots, "cpu_level": _cpu_level, "code": room_code, "message": status})
 
 
 func _connected() -> void:
@@ -190,6 +228,9 @@ func _peer_left(peer_id: int) -> void:
 	if match_game == null:
 		_members[slot] = {}
 		_publish_lobby()
+	else:
+		match_game.absent[slot] = true
+		_publish_decisions()
 
 
 func _random_token(size: int) -> String:
@@ -206,12 +247,12 @@ master func _request_join(code, token) -> void:
 	var slot = -1
 	if match_game != null:
 		for i in range(_members.size()):
-			if _members[i].token == token and not _peer_slots.values().has(i):
+			if not _members[i].empty() and _members[i].token == token and not _peer_slots.values().has(i):
 				slot = i
 				break
 	else:
 		for i in range(_members.size()):
-			if _members[i].empty():
+			if _members[i].empty() and not _cpu_slots[i]:
 				slot = i
 				_members[i] = {"token": _random_token(16), "ready": false}
 				break
@@ -223,16 +264,44 @@ master func _request_join(code, token) -> void:
 	if match_game == null:
 		_publish_lobby()
 	else:
+		match_game.absent.erase(slot)
+		_publish_decisions()
 		rpc_id(peer_id, "_receive_state", match_game.floor_view(slot, OS.get_ticks_msec()))
 
 
-master func _request_depth(value) -> void:
+# Only the connected player with the lowest seat number changes the room settings.
+func _from_host() -> bool:
 	var peer_id = get_tree().get_rpc_sender_id()
-	if not _server or match_game != null or not _peer_slots.has(peer_id) or typeof(value) != TYPE_INT:
+	return _server and match_game == null and _peer_slots.has(peer_id) \
+		and _peer_slots[peer_id] == _peer_slots.values().min()
+
+
+master func _request_depth(value) -> void:
+	if not _from_host() or typeof(value) != TYPE_INT:
 		return
-	var host = _peer_slots.values().min()
-	if _peer_slots[peer_id] == host and value >= MatchGame.MIN_DEPTH and value <= MatchGame.MAX_DEPTH and value != _depth:
+	if value >= MatchGame.MIN_DEPTH and value <= MatchGame.MAX_DEPTH and value != _depth:
 		_depth = value
+		_publish_lobby()
+
+
+master func _request_slot_cpu(slot, cpu) -> void:
+	if not _from_host() or typeof(slot) != TYPE_INT or typeof(cpu) != TYPE_BOOL:
+		return
+	if slot < 0 or slot >= _members.size() or not _members[slot].empty() or _cpu_slots[slot] == cpu:
+		return
+	_cpu_slots[slot] = cpu
+	# Everyone confirms the new line-up, so switching a seat never starts the match by itself.
+	for member in _members:
+		if not member.empty():
+			member.ready = false
+	_publish_lobby()
+
+
+master func _request_cpu_level(value) -> void:
+	if not _from_host() or typeof(value) != TYPE_INT:
+		return
+	if value >= MatchGame.CPU_MIN_LEVEL and value <= MatchGame.CPU_MAX_LEVEL and value != _cpu_level:
+		_cpu_level = value
 		_publish_lobby()
 
 
@@ -242,11 +311,11 @@ master func _request_ready() -> void:
 		return
 	var member = _members[_peer_slots[peer_id]]
 	member.ready = not member.ready
-	for other in _members:
-		if other.empty() or not other.ready:
+	for i in range(_members.size()):
+		if not _cpu_slots[i] and (_members[i].empty() or not _members[i].ready):
 			_publish_lobby()
 			return
-	_begin_match(_depth, 0)
+	_begin_match(_depth, _cpu_slots.duplicate(), _cpu_level)
 
 
 master func _request_lobby() -> void:
@@ -267,7 +336,8 @@ master func _request_action(number, turn, sequence, action) -> void:
 	if not _server or match_game == null or not _peer_slots.has(peer_id):
 		return
 	if typeof(number) == TYPE_INT and typeof(turn) == TYPE_INT and typeof(sequence) == TYPE_INT and typeof(action) == TYPE_DICTIONARY:
-		match_game.submit(_peer_slots[peer_id], number, turn, sequence, action, OS.get_ticks_msec())
+		if match_game.submit(_peer_slots[peer_id], number, turn, sequence, action, OS.get_ticks_msec()):
+			_publish_decisions()
 
 
 puppet func _receive_token(token: String) -> void:
@@ -287,6 +357,10 @@ puppet func _receive_state(data: Dictionary) -> void:
 	player_slot = data.slot
 	message = ""
 	emit_signal("snapshot_received", data)
+
+
+puppet func _receive_decisions(turn: int, decided: Array) -> void:
+	emit_signal("decisions_received", turn, decided)
 
 
 puppet func _receive_rejection(reason: String) -> void:

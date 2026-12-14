@@ -1,12 +1,19 @@
 extends Reference
 
 const Catalog = preload("res://scripts/catalog.gd")
-const WIDTH = 17
-const PRIVATE_ENEMIES = [["drone", "drone"], ["drone", "spider"], ["spider", "drone"]]
-const GEAR_LOOT_ID = 210
+const WIDTH = 56
+const PRIVATE_ENEMIES = [["drone", "drone", "drone", "drone"], ["drone", "spider", "drone", "drone"],
+	["spider", "drone", "spider", "drone"], ["sentry", "drone", "spider", "drone"]]
+# The last column and row of a walled-off quarter; its mirror images leave two wall tiles in between.
+const ZONE = Vector2(26, 14)
+const LOOT_ID = 200
+const MIN_STEPS = 40
+const MAX_STEPS = 90
+const TRAP_FLOOR = 2
 const BOSS_ID = 190
-const HEIGHT = 13
-const PRIVATE_FLOORS = 3
+const HEIGHT = 32
+# Every player explores a walled-off quarter on these floors and meets the others right below them.
+const PRIVATE_FLOORS = 4
 const DIRECTIONS = [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 
 
@@ -20,6 +27,7 @@ static func generate(rng: RandomNumberGenerator, number: int, last: bool = false
 		if last and not _place_boss(floor_data, number):
 			continue
 		if _valid(floor_data, number):
+			_place_traps(rng, floor_data, number, int(min(9, 3 + number / 4)), last)
 			return floor_data
 	return {}
 
@@ -39,8 +47,10 @@ static func _place_boss(data: Dictionary, number: int) -> bool:
 static func generate_private(rng: RandomNumberGenerator, number: int) -> Array:
 	for _attempt in range(50):
 		var layout = _private_layout(rng, number)
-		if not _valid(layout, number, 7, 8):
+		if not _valid(layout, number, 27, 31):
 			continue
+		if number >= TRAP_FLOOR:
+			_place_traps(rng, layout, number, 3, false)
 		var zones = []
 		for slot in range(4):
 			zones.append(_corner_zone(layout, slot))
@@ -48,43 +58,83 @@ static func generate_private(rng: RandomNumberGenerator, number: int) -> Array:
 	return []
 
 
+# Traps never cut the floor apart, so every known trap can be walked around.
+static func _place_traps(rng: RandomNumberGenerator, data: Dictionary, number: int, count: int, last: bool) -> void:
+	var taken = {data.shop: true}
+	for item in data.loot:
+		taken[item.pos] = true
+	for enemy in data.enemies:
+		taken[enemy.pos] = true
+	var candidates = data.cells.keys()
+	rng_shuffle(candidates, rng)
+	var safe = data.cells.duplicate()
+	for pos in candidates:
+		if data.traps.size() >= count:
+			return
+		if taken.has(pos) or distance(pos, data.entry) < 3 or distance(pos, data.exit) < 3:
+			continue
+		var crowded = false
+		for trap in data.traps:
+			crowded = crowded or distance(trap.pos, pos) < 3
+		if crowded:
+			continue
+		safe.erase(pos)
+		if distances(safe, data.entry).size() == safe.size():
+			data.traps.append({"pos": pos, "kind": Catalog.pick_trap(rng, number, last), "revealed": false})
+		else:
+			safe[pos] = true
+
+
+# One quarter of the floor: a loop with two passages across it and a room on either side of them.
 static func _private_layout(rng: RandomNumberGenerator, number: int) -> Dictionary:
 	var cells = {}
-	var left = rng.randi_range(2, 3)
-	var right = rng.randi_range(6, 7)
-	var lower = rng.randi_range(4, 5)
-	var exit_y = rng.randi_range(2, 3)
+	var left = rng.randi_range(3, 6)
+	var right = rng.randi_range(21, 24)
+	var lower = rng.randi_range(11, 13)
+	var middle = rng.randi_range(12, 15)
+	var exit_y = rng.randi_range(3, 7)
 	var entry = Vector2(1, 1)
-	var exit = Vector2(7, exit_y)
+	var exit = Vector2(ZONE.x, exit_y)
 	_carve(cells, entry, Vector2(right, 1))
 	_carve(cells, Vector2(left, 1), Vector2(left, lower))
 	_carve(cells, Vector2(left, lower), Vector2(right, lower))
 	_carve(cells, Vector2(right, 1), Vector2(right, lower))
 	_carve(cells, Vector2(right, exit_y), exit)
-	var alcove_x = rng.randi_range(left + 1, right - 1)
-	var alcove_y = lower + 1 if lower == 4 and rng.randi_range(0, 1) == 1 else lower - 1
-	var alcove = Vector2(alcove_x, alcove_y)
-	cells[alcove] = true
-	if rng.randi_range(0, 1) == 1:
-		var next = Vector2(rng.randi_range(left + 1, right - 1), alcove_y)
-		_carve(cells, alcove, next)
+	for x in [rng.randi_range(left + 2, middle - 2), rng.randi_range(middle + 2, right - 2)]:
+		_carve(cells, Vector2(x, 1), Vector2(x, lower))
+	var room = []
+	for room_x in [rng.randi_range(left + 1, middle - 4), rng.randi_range(middle + 1, right - 4)]:
+		for y in [lower - 2, lower - 1]:
+			for x in range(room_x, room_x + 4):
+				cells[Vector2(x, y)] = true
+				room.append(Vector2(x, y))
+	rng_shuffle(room, rng)
 	var positions = []
 	for x in range(left + 1, right):
 		positions.append(Vector2(x, 1))
 	rng_shuffle(positions, rng)
+	positions.insert(2, room.pop_back())
 	var kinds = PRIVATE_ENEMIES[clamp(number - 1, 0, PRIVATE_ENEMIES.size() - 1)]
-	var enemies = [Catalog.enemy(kinds[0], number, 100, positions[0]),
-		Catalog.enemy(kinds[1], number, 101, positions[1])]
-	var loot = [{"id": 200, "pos": alcove, "kind": "pack", "amount": 1},
-		{"id": 201, "pos": Vector2(right - 1, lower), "kind": "gold", "amount": 5}]
-	# Every player receives the same starter upgrade: a weapon on B2F and armor on B3F.
+	var enemies = []
+	for i in range(kinds.size()):
+		enemies.append(Catalog.enemy(kinds[i], number, 100 + i, positions[i]))
+	var loot = [_supply(0, room.pop_back(), "pack", 1), _supply(1, Vector2(right - 1, lower), "gold", 5),
+		_supply(2, room.pop_back(), "gold", 5), _supply(3, room.pop_back(), "pack", 1)]
+	# Every player receives the same starter upgrade: a weapon on B2F, armor on B3F, either on B4F.
 	if number >= 2:
-		var slot = "weapon" if number == 2 else "armor"
-		loot.append({"id": GEAR_LOOT_ID, "pos": Vector2(right, lower), "kind": "gear",
-			"gear": Catalog.pick_gear(rng, 1, slot), "amount": 1})
+		var slot = {2: "weapon", 3: "armor"}.get(number, "")
+		loot.append(_supply(4, Vector2(right, lower), "gear", 1,
+			Catalog.pick_gear(rng, 1, slot)))
 	var shop = Vector2(left, lower) if number % 2 == 0 else null
 	return {"cells": cells, "entry": entry, "exit": exit, "enemies": enemies,
-		"loot": loot, "shop": shop, "stock": 2}
+		"loot": loot, "shop": shop, "stock": 2, "traps": []}
+
+
+static func _supply(index: int, pos: Vector2, kind: String, amount: int, gear: String = "") -> Dictionary:
+	var item = {"id": LOOT_ID + index, "pos": pos, "kind": kind, "amount": amount}
+	if kind == "gear":
+		item.gear = gear
+	return item
 
 
 static func _corner_zone(layout: Dictionary, slot: int) -> Dictionary:
@@ -100,6 +150,8 @@ static func _corner_zone(layout: Dictionary, slot: int) -> Dictionary:
 		actor.pos = _corner(actor.pos, slot)
 	for item in zone.loot:
 		item.pos = _corner(item.pos, slot)
+	for trap in zone.traps:
+		trap.pos = _corner(trap.pos, slot)
 	return zone
 
 
@@ -115,48 +167,56 @@ static func _layout(rng: RandomNumberGenerator, number: int) -> Dictionary:
 	var height = WIDTH if vertical else HEIGHT
 	var flip = rng.randi_range(0, 1) == 1
 	var side = 1 if rng.randi_range(0, 1) == 1 else -1
-	var center = rng.randi_range(6, height - 7)
+	# Offsets of the corridors from the center line grow with the space beside it.
+	var widest = int(height / 2) - 3
+	var split = int(height / 5)
+	var center = rng.randi_range(widest + 1, height - 2 - widest)
 	var entry = Vector2(rng.randi_range(1, 2), center + rng.randi_range(-1, 1))
 	var exit = Vector2(width - rng.randi_range(2, 3), center + rng.randi_range(-1, 1))
-	var start_joint = entry + Vector2(rng.randi_range(1, 2), 0)
-	var end_joint = exit - Vector2(rng.randi_range(1, 2), 0)
-	var near_y = center + side * rng.randi_range(2, 3)
-	var far_y = center - side * rng.randi_range(4, 5)
-	var short_branch = _branch(rng, start_joint, end_joint, near_y, center + side * rng.randi_range(2, 4))
-	var long_branch = _branch(rng, start_joint, end_joint, far_y, center - side * rng.randi_range(4, 5))
+	var start = entry + Vector2(rng.randi_range(1, 2), 0)
+	var finish = exit - Vector2(rng.randi_range(1, 2), 0)
+	# The guarded branch stays close to the center line; the one with the supplies swings wide.
+	var near = _branch(rng, start, finish, center, side, int(height / 10), split)
+	var far = _branch(rng, start, finish, center, -side, split + 1, widest)
 	var cells = {}
-	_carve(cells, entry, start_joint)
-	_carve(cells, end_joint, exit)
-	cells.merge(short_branch)
-	cells.merge(long_branch)
-	var near_positions = _branch_interior(short_branch, start_joint, end_joint)
-	var far_positions = _branch_interior(long_branch, start_joint, end_joint)
-	if rng.randi_range(0, 1) == 1:
+	_carve(cells, entry, start)
+	_carve(cells, finish, exit)
+	cells.merge(near)
+	cells.merge(far)
+	for _i in range(rng.randi_range(2, 3)):
+		_connect(rng, cells, near, far, int(start.x) + 4, int(finish.x) - 4)
+	var near_positions = _branch_interior(near, start, finish)
+	var far_positions = _branch_interior(far, start, finish)
+	for _i in range(2):
 		cells.merge(_room(rng, near_positions, side, height))
-	var room = _room(rng, far_positions, -side, height)
-	for pos in room:
-		if not cells.has(pos):
-			far_positions.append(pos)
-	cells.merge(room)
-	rng_shuffle(near_positions, rng)
-	rng_shuffle(far_positions, rng)
-	var enemy_locations = []
-	var enemy_count = min(4, 2 + int((number - 1) / 3))
-	for i in range(min(enemy_count, near_positions.size())):
-		enemy_locations.append(Catalog.enemy(_enemy_kind(rng, number, i), number, 100 + i,
-			_orient(near_positions[i], width, vertical, flip)))
-	var supplies = []
-	supplies.append({"id": 200, "pos": _orient(far_positions[0], width, vertical, flip), "kind": "pack", "amount": 1})
-	supplies.append({"id": 201, "pos": _orient(far_positions[1], width, vertical, flip), "kind": "gold", "amount": 5})
-	if far_positions.size() > 3:
-		supplies.append({"id": GEAR_LOOT_ID, "pos": _orient(far_positions[3], width, vertical, flip), "kind": "gear",
-			"gear": Catalog.pick_gear(rng, Catalog.tier_for_floor(number)), "amount": 1})
-	var shop = _orient(far_positions[2], width, vertical, flip) if number % 2 == 0 else null
+	for _i in range(4):
+		cells.merge(_room(rng, far_positions, side if rng.randi_range(0, 1) == 1 else -side, height))
+	var guarded = []
+	var open = []
+	for pos in _branch_interior(cells, start, finish):
+		if distance(pos, entry) >= 4 and distance(pos, exit) >= 2:
+			if near.has(pos):
+				guarded.append(pos)
+			else:
+				open.append(pos)
+	rng_shuffle(guarded, rng)
+	rng_shuffle(open, rng)
+	var enemies = []
+	for i in range(int(min(10, 3 + (number - 1) / 4))):
+		var pos = guarded.pop_back() if i % 2 == 0 else open.pop_back()
+		enemies.append(Catalog.enemy(_enemy_kind(rng, number, i), number, 100 + i,
+			_orient(pos, width, vertical, flip)))
+	var loot = []
+	for kind in ["pack", "pack", "pack", "pack", "gold", "gold", "gold", "gear", "gear", "gear"]:
+		var gear = Catalog.pick_gear(rng, Catalog.tier_for_floor(number)) if kind == "gear" else ""
+		loot.append(_supply(loot.size(), _orient(open.pop_back(), width, vertical, flip), kind,
+			5 if kind == "gold" else 1, gear))
+	var shop = _orient(open.pop_back(), width, vertical, flip) if number % 2 == 0 else null
 	var oriented_cells = {}
 	for pos in cells:
 		oriented_cells[_orient(pos, width, vertical, flip)] = true
 	return {"cells": oriented_cells, "entry": _orient(entry, width, vertical, flip), "exit": _orient(exit, width, vertical, flip),
-		"enemies": enemy_locations, "loot": supplies, "shop": shop, "stock": 2}
+		"enemies": enemies, "loot": loot, "shop": shop, "stock": 2, "traps": []}
 
 
 static func _enemy_kind(rng: RandomNumberGenerator, number: int, index: int) -> String:
@@ -177,15 +237,35 @@ static func _enemy_kind(rng: RandomNumberGenerator, number: int, index: int) -> 
 	return pool[rng.randi_range(0, pool.size() - 1)]
 
 
-static func _branch(rng: RandomNumberGenerator, start: Vector2, finish: Vector2, first_y: int, last_y: int) -> Dictionary:
+# A winding corridor that keeps between min_offset and max_offset tiles to one side of the center line.
+static func _branch(rng: RandomNumberGenerator, start: Vector2, finish: Vector2, center: int, side: int,
+		min_offset: int, max_offset: int) -> Dictionary:
 	var cells = {}
-	var bend_x = rng.randi_range(int(start.x) + 1, int(finish.x) - 1)
-	_carve(cells, start, Vector2(start.x, first_y))
-	_carve(cells, Vector2(start.x, first_y), Vector2(bend_x, first_y))
-	_carve(cells, Vector2(bend_x, first_y), Vector2(bend_x, last_y))
-	_carve(cells, Vector2(bend_x, last_y), Vector2(finish.x, last_y))
-	_carve(cells, Vector2(finish.x, last_y), finish)
+	var bends = rng.randi_range(2, 4)
+	var pos = start
+	for i in range(bends + 1):
+		var turn = Vector2(pos.x, center + side * rng.randi_range(min_offset, max_offset))
+		_carve(cells, pos, turn)
+		var x = finish.x
+		if i < bends:
+			x = int(start.x + (finish.x - start.x) * (i + 1) / (bends + 1)) + rng.randi_range(-1, 1)
+		pos = Vector2(x, turn.y)
+		_carve(cells, turn, pos)
+	_carve(cells, pos, finish)
 	return cells
+
+
+# A straight passage between the two branches.
+static func _connect(rng: RandomNumberGenerator, cells: Dictionary, near: Dictionary, far: Dictionary,
+		from_x: int, to_x: int) -> void:
+	var x = rng.randi_range(from_x, to_x)
+	var ends = []
+	for branch in [near, far]:
+		for pos in branch:
+			if pos.x == x:
+				ends.append(pos)
+				break
+	_carve(cells, ends[0], ends[1])
 
 
 static func _branch_interior(branch: Dictionary, start: Vector2, finish: Vector2) -> Array:
@@ -205,13 +285,19 @@ static func _room(rng: RandomNumberGenerator, positions: Array, side: int, heigh
 	if anchors.empty():
 		return room
 	var anchor = anchors[rng.randi_range(0, anchors.size() - 1)]
-	var width = rng.randi_range(1, 2)
-	var depth = rng.randi_range(1, 2)
+	# Rooms stay between the ends of the corridor and so clear of the outer wall.
+	var left = anchor.x
+	var right = anchor.x
+	for pos in positions:
+		left = min(left, pos.x)
+		right = max(right, pos.x)
+	var width = rng.randi_range(1, 3)
+	var depth = rng.randi_range(2, 4)
 	for i in range(1, depth + 1):
 		var y = anchor.y + side * i
 		if y < 1 or y >= height - 1:
 			break
-		_carve(room, Vector2(anchor.x - width, y), Vector2(anchor.x + width, y))
+		_carve(room, Vector2(max(left, anchor.x - width), y), Vector2(min(right, anchor.x + width), y))
 	return room
 
 
@@ -271,7 +357,7 @@ static func route(cells: Dictionary, start: Vector2, goal: Vector2) -> Array:
 	return path
 
 
-static func _valid(data: Dictionary, number: int, min_steps: int = 12, max_steps: int = 20) -> bool:
+static func _valid(data: Dictionary, number: int, min_steps: int = MIN_STEPS, max_steps: int = MAX_STEPS) -> bool:
 	var cells = data.cells
 	var reachable = distances(cells, data.entry)
 	var steps = reachable.get(data.exit, 0)
