@@ -1,0 +1,323 @@
+extends Reference
+
+const Catalog = preload("res://scripts/catalog.gd")
+const WIDTH = 17
+const PRIVATE_ENEMIES = [["drone", "drone"], ["drone", "spider"], ["spider", "drone"]]
+const GEAR_LOOT_ID = 210
+const BOSS_ID = 190
+const HEIGHT = 13
+const PRIVATE_FLOORS = 3
+const DIRECTIONS = [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
+
+
+static func distance(a: Vector2, b: Vector2) -> int:
+	return int(abs(a.x - b.x) + abs(a.y - b.y))
+
+
+static func generate(rng: RandomNumberGenerator, number: int, last: bool = false) -> Dictionary:
+	for _attempt in range(50):
+		var floor_data = _layout(rng, number)
+		if last and not _place_boss(floor_data, number):
+			continue
+		if _valid(floor_data, number):
+			return floor_data
+	return {}
+
+
+# The boss stands on the only tile next to the gate, so it has to be defeated to escape.
+static func _place_boss(data: Dictionary, number: int) -> bool:
+	var doors = []
+	for direction in DIRECTIONS:
+		if data.cells.has(data.exit + direction):
+			doors.append(data.exit + direction)
+	if doors.size() != 1:
+		return false
+	data.enemies.append(Catalog.enemy(Catalog.BOSS, number, BOSS_ID, doors[0]))
+	return true
+
+
+static func generate_private(rng: RandomNumberGenerator, number: int) -> Array:
+	for _attempt in range(50):
+		var layout = _private_layout(rng, number)
+		if not _valid(layout, number, 7, 8):
+			continue
+		var zones = []
+		for slot in range(4):
+			zones.append(_corner_zone(layout, slot))
+		return zones
+	return []
+
+
+static func _private_layout(rng: RandomNumberGenerator, number: int) -> Dictionary:
+	var cells = {}
+	var left = rng.randi_range(2, 3)
+	var right = rng.randi_range(6, 7)
+	var lower = rng.randi_range(4, 5)
+	var exit_y = rng.randi_range(2, 3)
+	var entry = Vector2(1, 1)
+	var exit = Vector2(7, exit_y)
+	_carve(cells, entry, Vector2(right, 1))
+	_carve(cells, Vector2(left, 1), Vector2(left, lower))
+	_carve(cells, Vector2(left, lower), Vector2(right, lower))
+	_carve(cells, Vector2(right, 1), Vector2(right, lower))
+	_carve(cells, Vector2(right, exit_y), exit)
+	var alcove_x = rng.randi_range(left + 1, right - 1)
+	var alcove_y = lower + 1 if lower == 4 and rng.randi_range(0, 1) == 1 else lower - 1
+	var alcove = Vector2(alcove_x, alcove_y)
+	cells[alcove] = true
+	if rng.randi_range(0, 1) == 1:
+		var next = Vector2(rng.randi_range(left + 1, right - 1), alcove_y)
+		_carve(cells, alcove, next)
+	var positions = []
+	for x in range(left + 1, right):
+		positions.append(Vector2(x, 1))
+	rng_shuffle(positions, rng)
+	var kinds = PRIVATE_ENEMIES[clamp(number - 1, 0, PRIVATE_ENEMIES.size() - 1)]
+	var enemies = [Catalog.enemy(kinds[0], number, 100, positions[0]),
+		Catalog.enemy(kinds[1], number, 101, positions[1])]
+	var loot = [{"id": 200, "pos": alcove, "kind": "pack", "amount": 1},
+		{"id": 201, "pos": Vector2(right - 1, lower), "kind": "gold", "amount": 5}]
+	# Every player receives the same starter upgrade: a weapon on B2F and armor on B3F.
+	if number >= 2:
+		var slot = "weapon" if number == 2 else "armor"
+		loot.append({"id": GEAR_LOOT_ID, "pos": Vector2(right, lower), "kind": "gear",
+			"gear": Catalog.pick_gear(rng, 1, slot), "amount": 1})
+	var shop = Vector2(left, lower) if number % 2 == 0 else null
+	return {"cells": cells, "entry": entry, "exit": exit, "enemies": enemies,
+		"loot": loot, "shop": shop, "stock": 2}
+
+
+static func _corner_zone(layout: Dictionary, slot: int) -> Dictionary:
+	var zone = layout.duplicate(true)
+	zone.cells = {}
+	for cell in layout.cells:
+		zone.cells[_corner(cell, slot)] = true
+	zone.entry = _corner(layout.entry, slot)
+	zone.exit = _corner(layout.exit, slot)
+	if layout.shop != null:
+		zone.shop = _corner(layout.shop, slot)
+	for actor in zone.enemies:
+		actor.pos = _corner(actor.pos, slot)
+	for item in zone.loot:
+		item.pos = _corner(item.pos, slot)
+	return zone
+
+
+static func _corner(pos: Vector2, slot: int) -> Vector2:
+	var x = WIDTH - 1 - pos.x if slot % 2 == 1 else pos.x
+	var y = HEIGHT - 1 - pos.y if slot >= 2 else pos.y
+	return Vector2(x, y)
+
+
+static func _layout(rng: RandomNumberGenerator, number: int) -> Dictionary:
+	var vertical = rng.randi_range(0, 1) == 1
+	var width = HEIGHT if vertical else WIDTH
+	var height = WIDTH if vertical else HEIGHT
+	var flip = rng.randi_range(0, 1) == 1
+	var side = 1 if rng.randi_range(0, 1) == 1 else -1
+	var center = rng.randi_range(6, height - 7)
+	var entry = Vector2(rng.randi_range(1, 2), center + rng.randi_range(-1, 1))
+	var exit = Vector2(width - rng.randi_range(2, 3), center + rng.randi_range(-1, 1))
+	var start_joint = entry + Vector2(rng.randi_range(1, 2), 0)
+	var end_joint = exit - Vector2(rng.randi_range(1, 2), 0)
+	var near_y = center + side * rng.randi_range(2, 3)
+	var far_y = center - side * rng.randi_range(4, 5)
+	var short_branch = _branch(rng, start_joint, end_joint, near_y, center + side * rng.randi_range(2, 4))
+	var long_branch = _branch(rng, start_joint, end_joint, far_y, center - side * rng.randi_range(4, 5))
+	var cells = {}
+	_carve(cells, entry, start_joint)
+	_carve(cells, end_joint, exit)
+	cells.merge(short_branch)
+	cells.merge(long_branch)
+	var near_positions = _branch_interior(short_branch, start_joint, end_joint)
+	var far_positions = _branch_interior(long_branch, start_joint, end_joint)
+	if rng.randi_range(0, 1) == 1:
+		cells.merge(_room(rng, near_positions, side, height))
+	var room = _room(rng, far_positions, -side, height)
+	for pos in room:
+		if not cells.has(pos):
+			far_positions.append(pos)
+	cells.merge(room)
+	rng_shuffle(near_positions, rng)
+	rng_shuffle(far_positions, rng)
+	var enemy_locations = []
+	var enemy_count = min(4, 2 + int((number - 1) / 3))
+	for i in range(min(enemy_count, near_positions.size())):
+		enemy_locations.append(Catalog.enemy(_enemy_kind(rng, number, i), number, 100 + i,
+			_orient(near_positions[i], width, vertical, flip)))
+	var supplies = []
+	supplies.append({"id": 200, "pos": _orient(far_positions[0], width, vertical, flip), "kind": "pack", "amount": 1})
+	supplies.append({"id": 201, "pos": _orient(far_positions[1], width, vertical, flip), "kind": "gold", "amount": 5})
+	if far_positions.size() > 3:
+		supplies.append({"id": GEAR_LOOT_ID, "pos": _orient(far_positions[3], width, vertical, flip), "kind": "gear",
+			"gear": Catalog.pick_gear(rng, Catalog.tier_for_floor(number)), "amount": 1})
+	var shop = _orient(far_positions[2], width, vertical, flip) if number % 2 == 0 else null
+	var oriented_cells = {}
+	for pos in cells:
+		oriented_cells[_orient(pos, width, vertical, flip)] = true
+	return {"cells": oriented_cells, "entry": _orient(entry, width, vertical, flip), "exit": _orient(exit, width, vertical, flip),
+		"enemies": enemy_locations, "loot": supplies, "shop": shop, "stock": 2}
+
+
+static func _enemy_kind(rng: RandomNumberGenerator, number: int, index: int) -> String:
+	# The first enemy guards the short branch.
+	if index == 0:
+		if number >= 10 and rng.randi_range(0, 2) == 0:
+			return "heavy"
+		if number >= 5 and rng.randi_range(0, 3) == 0:
+			return "turret"
+		return "sentry"
+	var pool = ["drone", "spider"]
+	if number >= 5:
+		pool.append("turret")
+	if number >= 6:
+		pool.append("thief")
+	if number >= 12:
+		pool.append("heavy")
+	return pool[rng.randi_range(0, pool.size() - 1)]
+
+
+static func _branch(rng: RandomNumberGenerator, start: Vector2, finish: Vector2, first_y: int, last_y: int) -> Dictionary:
+	var cells = {}
+	var bend_x = rng.randi_range(int(start.x) + 1, int(finish.x) - 1)
+	_carve(cells, start, Vector2(start.x, first_y))
+	_carve(cells, Vector2(start.x, first_y), Vector2(bend_x, first_y))
+	_carve(cells, Vector2(bend_x, first_y), Vector2(bend_x, last_y))
+	_carve(cells, Vector2(bend_x, last_y), Vector2(finish.x, last_y))
+	_carve(cells, Vector2(finish.x, last_y), finish)
+	return cells
+
+
+static func _branch_interior(branch: Dictionary, start: Vector2, finish: Vector2) -> Array:
+	var positions = []
+	for pos in branch:
+		if pos.x > start.x and pos.x < finish.x:
+			positions.append(pos)
+	return positions
+
+
+static func _room(rng: RandomNumberGenerator, positions: Array, side: int, height: int) -> Dictionary:
+	var anchors = []
+	for pos in positions:
+		if pos.y + side >= 1 and pos.y + side < height - 1:
+			anchors.append(pos)
+	var room = {}
+	if anchors.empty():
+		return room
+	var anchor = anchors[rng.randi_range(0, anchors.size() - 1)]
+	var width = rng.randi_range(1, 2)
+	var depth = rng.randi_range(1, 2)
+	for i in range(1, depth + 1):
+		var y = anchor.y + side * i
+		if y < 1 or y >= height - 1:
+			break
+		_carve(room, Vector2(anchor.x - width, y), Vector2(anchor.x + width, y))
+	return room
+
+
+static func rng_shuffle(items: Array, rng: RandomNumberGenerator) -> void:
+	for i in range(items.size() - 1, 0, -1):
+		var other = rng.randi_range(0, i)
+		var item = items[i]
+		items[i] = items[other]
+		items[other] = item
+
+
+static func _orient(pos: Vector2, width: int, vertical: bool, flip: bool) -> Vector2:
+	var x = width - 1 - pos.x if flip else pos.x
+	return Vector2(pos.y, x) if vertical else Vector2(x, pos.y)
+
+
+static func _carve(cells: Dictionary, start: Vector2, finish: Vector2) -> void:
+	cells[start] = true
+	var step = (finish - start).normalized()
+	while start != finish:
+		start += step
+		cells[start] = true
+
+
+static func distances(cells: Dictionary, start: Vector2, limit: int = 400) -> Dictionary:
+	var found = {start: 0}
+	var queue = [start]
+	var index = 0
+	while index < queue.size():
+		var pos = queue[index]
+		index += 1
+		if found[pos] >= limit:
+			continue
+		for direction in DIRECTIONS:
+			var next = pos + direction
+			if cells.has(next) and not found.has(next):
+				found[next] = found[pos] + 1
+				queue.append(next)
+	return found
+
+
+static func route(cells: Dictionary, start: Vector2, goal: Vector2) -> Array:
+	if start == goal or not cells.has(goal):
+		return []
+	var steps = distances(cells, goal)
+	if not steps.has(start):
+		return []
+	var path = []
+	var pos = start
+	while pos != goal:
+		for direction in DIRECTIONS:
+			var next = pos + direction
+			if steps.get(next, -1) == steps[pos] - 1:
+				path.append(next)
+				pos = next
+				break
+	return path
+
+
+static func _valid(data: Dictionary, number: int, min_steps: int = 12, max_steps: int = 20) -> bool:
+	var cells = data.cells
+	var reachable = distances(cells, data.entry)
+	var steps = reachable.get(data.exit, 0)
+	if steps < min_steps or steps > max_steps or reachable.size() != cells.size():
+		return false
+	# Removing the middle cell of the short branch must leave a longer route.
+	var alternate = cells.duplicate()
+	if data.enemies.empty():
+		return false
+	alternate.erase(data.enemies[0].pos)
+	var detour = distances(alternate, data.entry).get(data.exit, 0)
+	if detour <= steps or data.loot.size() < 2:
+		return false
+	for item in data.loot:
+		if not cells.has(item.pos):
+			return false
+	for enemy in data.enemies:
+		if enemy.kind == Catalog.BOSS:
+			continue
+		if not cells.has(enemy.pos) or distance(enemy.pos, data.entry) < 2 or distance(enemy.pos, data.exit) < 2:
+			return false
+	return (data.shop != null and cells.has(data.shop)) if number % 2 == 0 else data.shop == null
+
+
+static func visible(cells: Dictionary, origin: Vector2, target: Vector2) -> bool:
+	if distance(origin, target) > 6:
+		return false
+	var dx = int(abs(target.x - origin.x))
+	var dy = -int(abs(target.y - origin.y))
+	var sx = int(sign(target.x - origin.x))
+	var sy = int(sign(target.y - origin.y))
+	var error = dx + dy
+	var pos = origin
+	while pos != target:
+		var twice = error * 2
+		var next = pos
+		if twice >= dy:
+			error += dy
+			next.x += sx
+		if twice <= dx:
+			error += dx
+			next.y += sy
+		if next.x != pos.x and next.y != pos.y:
+			if not cells.has(Vector2(next.x, pos.y)) and not cells.has(Vector2(pos.x, next.y)):
+				return false
+		pos = next
+		if pos != target and not cells.has(pos):
+			return false
+	return true

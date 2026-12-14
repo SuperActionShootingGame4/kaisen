@@ -1,0 +1,1147 @@
+extends Control
+
+const Dungeon = preload("res://scripts/dungeon.gd")
+const MatchGame = preload("res://scripts/match.gd")
+const Session = preload("res://scripts/session.gd")
+const Catalog = preload("res://scripts/catalog.gd")
+const PixelArt = preload("res://scripts/pixel_art.gd")
+const JP_FONT = preload("res://assets/NotoSansCJKjp-UI.otf")
+const JP_FALLBACK = preload("res://assets/MisakiGothic.ttf")
+const MONO_FONT = preload("res://assets/DejaVuSansMono.ttf")
+
+const BG = Color("#091220")
+const PANEL = Color("#111e30")
+const DEEP = Color("#0c1727")
+const LINE = Color("#294057")
+const TEXT = Color("#e4eef8")
+const MUTED = Color("#a9bed2")
+const CYAN = Color("#60e8d6")
+const GOLD = Color("#ffc978")
+const RED = Color("#ff7588")
+const WALL_VISIBLE = Color("#c7cdd4")
+const WALL_EXPLORED = Color("#77818e")
+const PLAYER_COLORS = [Color("#ff6161"), Color("#8eaaff"), Color("#6fdc6f"), Color("#ffe45c")]
+const PLAYER_SPRITE_PATHS = [
+	"res://assets/players/p1_scout.png",
+	"res://assets/players/p2_guard.png",
+	"res://assets/players/p3_mechanic.png",
+	"res://assets/players/p4_runner.png"
+]
+const PLAYER_SPRITE_SIZE = 14
+const PLAYER_FACINGS = [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]
+const WALK_MOTION_SECONDS = 0.28
+const ATTACK_MOTION_SECONDS = 0.24
+const ICON_SIZE = 12
+const FLASH_SECONDS = 0.16
+const BLAST_SECONDS = 0.45
+const DAMAGE_SECONDS = 0.7
+const LEVEL_UP_SECONDS = 0.9
+
+const BOARD = Vector2(48, 174)
+const CELL = 44
+const CARD_X = 824
+const CARD_W = 328
+const BUTTON_HEIGHT = 46
+const SOLO_DEPTH_TOP = 428
+const MAX_CANDIDATES = 10
+const BAG_ROW = Vector2(64, 340)
+const BAG_ROW_STEP = 66
+
+var session
+var state = {}
+var menu_tab = "solo"
+var local_depth = MatchGame.MIN_DEPTH
+var cpu_level = MatchGame.CPU_DEFAULT_LEVEL
+var actions = []
+var candidates = []
+var walkable = {}
+var walk_route = []
+var walk_blocked = false
+var selection_text = ""
+var received_at = 0
+var pointer = Vector2(-1, -1)
+var address_field
+var code_field
+var depth_field
+var tilemap
+var overlay
+var fonts = {}
+var player_sprites = []
+var enemy_sprites = {}
+var icons = {}
+var equip_open = false
+var preview = {}
+var _server_only = false
+
+
+func _ready() -> void:
+	session = Session.new()
+	session.name = "Session"
+	add_child(session)
+	for arg in OS.get_cmdline_args():
+		if arg.begins_with("--relay-server"):
+			_run_server(arg)
+			return
+	session.connect("changed", self, "_session_changed")
+	session.connect("snapshot_received", self, "_snapshot")
+	JP_FONT.override_oversampling = 2.0
+	MONO_FONT.override_oversampling = 2.0
+	var rng = RandomNumberGenerator.new()
+	rng.randomize()
+	preview = Dungeon.generate(rng, Dungeon.PRIVATE_FLOORS + 1)
+	_load_player_sprites()
+	for kind in Catalog.ENEMIES:
+		enemy_sprites[kind] = PixelArt.enemy_frames(kind)
+	for id in PixelArt.ICONS:
+		icons[id] = PixelArt.icon(id)
+	_create_map()
+	address_field = _field(Rect2(75, 506, 308, 42), "127.0.0.1:24636", 72)
+	code_field = _field(Rect2(75, 584, 308, 42), "", 16)
+	depth_field = _field(Rect2(143, SOLO_DEPTH_TOP + 34, 83, BUTTON_HEIGHT), str(local_depth), 3)
+	depth_field.align = LineEdit.ALIGN_CENTER
+	depth_field.connect("text_entered", self, "_depth_entered")
+	_sync_fields()
+	OS.set_window_title("地下回線 | DEEP RELAY")
+
+
+func _run_server(arg: String) -> void:
+	_server_only = true
+	var settings = arg.get_slice("=", 1).split(",", true, 1)
+	var port = int(settings[0]) if not settings[0].empty() else Session.DEFAULT_PORT
+	var code = settings[1] if settings.size() > 1 else ""
+	if port < 1 or port > 65535:
+		printerr("Invalid UDP port")
+		get_tree().quit(1)
+		return
+	var error = session.host_server(port, code)
+	if error != OK:
+		printerr("Cannot start UDP server: ", error)
+		get_tree().quit(1)
+
+
+func _process(_delta: float) -> void:
+	if _server_only:
+		return
+	pointer = get_local_mouse_position()
+	update()
+	overlay.update()
+
+
+func _field(bounds: Rect2, initial: String, limit: int) -> LineEdit:
+	var field = LineEdit.new()
+	field.text = initial
+	field.max_length = limit
+	field.add_font_override("font", _font(18, true))
+	field.add_color_override("font_color", TEXT)
+	field.add_color_override("cursor_color", CYAN)
+	for theme_name in ["normal", "focus"]:
+		var border = StyleBoxFlat.new()
+		border.bg_color = DEEP
+		border.set_border_width_all(1)
+		border.border_color = CYAN if theme_name == "focus" else LINE
+		border.content_margin_left = 12
+		border.content_margin_right = 12
+		field.add_stylebox_override(theme_name, border)
+	# The default minimum width would stretch the depth field over its "+" button.
+	field.add_constant_override("minimum_spaces", 0)
+	add_child(field)
+	field.rect_position = bounds.position
+	field.rect_size = bounds.size
+	return field
+
+
+func _font(size: int, mono: bool = false) -> DynamicFont:
+	var key = size * 2 + int(mono)
+	if not fonts.has(key):
+		var font = DynamicFont.new()
+		font.font_data = MONO_FONT if mono else JP_FONT
+		if not mono:
+			font.add_fallback(JP_FALLBACK)
+		font.size = size
+		font.use_filter = true
+		fonts[key] = font
+	return fonts[key]
+
+
+func _label(at: Vector2, value: String, size: int = 18, color: Color = TEXT, mono: bool = false) -> void:
+	draw_string(_font(size, mono), at, value, color)
+
+
+func _button(bounds: Rect2, value: String, intent: String, strong: bool = false, enabled: bool = true) -> void:
+	var hovered = enabled and bounds.has_point(pointer)
+	var fill = CYAN if strong and enabled else (Color("#1a3042") if hovered else DEEP)
+	if strong and hovered:
+		fill = Color("#a0ffed")
+	draw_rect(bounds, fill)
+	draw_rect(bounds, CYAN if hovered or (strong and enabled) else LINE, false)
+	var font = _font(20)
+	var baseline = (bounds.size.y - font.get_height()) * 0.5 + font.get_ascent()
+	draw_string(font, bounds.position + Vector2(13, round(baseline)), value,
+		BG if strong and enabled else (TEXT if enabled else MUTED))
+	if enabled:
+		actions.append({"bounds": bounds, "intent": intent})
+
+
+func _panel(bounds: Rect2) -> void:
+	draw_rect(bounds, PANEL)
+	draw_rect(bounds, LINE, false)
+
+
+func _draw() -> void:
+	if _server_only or session == null:
+		return
+	actions.clear()
+	draw_rect(Rect2(0, 0, 1200, 880), BG)
+	draw_rect(Rect2(0, 0, 1200, 83), DEEP)
+	draw_line(Vector2(0, 83), Vector2(1200, 83), LINE)
+	draw_rect(Rect2(48, 32, 7, 27), CYAN)
+	_label(Vector2(68, 55), "DEEP RELAY", 28, TEXT, true)
+	_label(Vector2(282, 54), "地下回線", 21, MUTED)
+	if state.empty():
+		_draw_menu()
+	elif state.finished:
+		_draw_results()
+	else:
+		_draw_game()
+
+
+func _draw_menu() -> void:
+	_label(Vector2(52, 156), "最深部へ、誰よりも先に。", 40)
+	_label(Vector2(55, 193), "ランダム生成ダンジョンを駆け抜ける、4人の個人戦。", 22, MUTED)
+	_panel(Rect2(48, 238, 420, 536))
+	_panel(Rect2(490, 238, 662, 536))
+	_draw_preview()
+	if session.mode == "online":
+		_draw_lobby()
+	elif session.mode == "connecting":
+		_label(Vector2(75, 317), session.message, 24, CYAN)
+		_button(Rect2(75, 356, 190, BUTTON_HEIGHT), "接続を中止", "leave")
+	else:
+		_button(Rect2(75, 264, 165, BUTTON_HEIGHT), "CPU対戦", "solo_tab", menu_tab == "solo")
+		_button(Rect2(251, 264, 190, BUTTON_HEIGHT), "オンライン", "online_tab", menu_tab == "online")
+		if menu_tab == "solo":
+			_label(Vector2(75, 366), "あなた ＋ CPU 3人", 25)
+			_label(Vector2(75, 405), "最初に脱出ゲートへ入った1人が勝利。", 18, MUTED)
+			_depth_selector(local_depth, SOLO_DEPTH_TOP, true)
+			_draw_cpu_levels()
+			_button(Rect2(75, 622, 366, 54), "ダンジョンに入る", "solo_start", true)
+			_label(Vector2(75, 721), "マウスで移動・攻撃  WASDで道具  Eで装備", 18, MUTED)
+		else:
+			_label(Vector2(75, 366), "プライベートルーム", 25)
+			_label(Vector2(75, 405), "同じサーバーへ4人が接続します。", 18, MUTED)
+			_label(Vector2(75, 492), "サーバーアドレス", 18, MUTED)
+			_label(Vector2(75, 571), "招待コード", 18, MUTED)
+			_button(Rect2(75, 658, 366, 53), "ルームに参加", "join", true)
+	if not session.message.empty() and session.mode != "connecting":
+		_label(Vector2(52, 825), session.message, 19, GOLD)
+
+
+func _depth_selector(depth: int, top: float, enabled: bool) -> void:
+	_label(Vector2(75, top + 17), "ダンジョンの深さ", 20, MUTED)
+	_button(Rect2(75, top + 34, 54, BUTTON_HEIGHT), "−", "depth_down", false, enabled)
+	if not enabled:
+		_label(Vector2(151, top + 65), str(depth), 23, CYAN, true)
+	_button(Rect2(240, top + 34, 54, BUTTON_HEIGHT), "＋", "depth_up", false, enabled)
+	_label(Vector2(310, top + 63), "8〜255階", 17, MUTED)
+
+
+func _draw_cpu_levels() -> void:
+	_label(Vector2(75, 543), "CPU難易度", 20, MUTED)
+	_label(Vector2(310, 543), "%d / %d" % [cpu_level, MatchGame.CPU_MAX_LEVEL], 17, MUTED)
+	for level in range(MatchGame.CPU_MIN_LEVEL, MatchGame.CPU_MAX_LEVEL + 1):
+		var x = 75 + (level - MatchGame.CPU_MIN_LEVEL) * 23
+		_button(Rect2(x, 555, 21, BUTTON_HEIGHT), "", "cpu_level_%d" % level)
+		_draw_star(Vector2(x + 10.5, 579), 9, level <= cpu_level)
+
+
+func _draw_star(center: Vector2, radius: float, lit: bool) -> void:
+	var points = PoolVector2Array()
+	for i in range(10):
+		points.append(center + Vector2.UP.rotated(i * PI / 5) * radius * (1.0 if i % 2 == 0 else 0.48))
+	draw_colored_polygon(points, GOLD if lit else LINE)
+
+
+func _draw_lobby() -> void:
+	var data = session.lobby
+	_label(Vector2(75, 296), "プライベートルーム", 24)
+	_label(Vector2(75, 332), "CODE  " + data.code, 19, CYAN, true)
+	var is_host = _is_lobby_host()
+	for i in range(4):
+		var y = 378 + i * 31
+		_label(Vector2(75, y), "P%d" % (i + 1), 17, PLAYER_COLORS[i], true)
+		var detail = "参加待ち" if data.ready[i] == null else ("準備完了" if data.ready[i] else "参加済み")
+		if data.slot == i:
+			detail += "  /  あなた"
+		_label(Vector2(126, y), detail, 18, MUTED)
+	_depth_selector(data.depth, 516, is_host)
+	_button(Rect2(75, 634, 223, BUTTON_HEIGHT),
+		"準備を取り消す" if data.ready[data.slot] else "準備完了", "ready", true)
+	_button(Rect2(310, 634, 131, BUTTON_HEIGHT), "退出", "leave")
+	_label(Vector2(75, 727), "4人全員の準備が揃うと開始します。", 17, MUTED)
+
+
+func _draw_preview() -> void:
+	var origin = Vector2(578, 350)
+	var unit = 28
+	_label(Vector2(518, 279), "B4F以深のダンジョン例", 20, MUTED)
+	draw_line(Vector2(518, 299), Vector2(1124, 299), LINE)
+	if preview.empty():
+		return
+	for y in range(Dungeon.HEIGHT):
+		for x in range(Dungeon.WIDTH):
+			var tile = Vector2(x, y)
+			var box = Rect2(origin + tile * unit, Vector2(unit - 2, unit - 2))
+			var fill = Color("#122d42") if preview.cells.has(tile) else WALL_EXPLORED
+			draw_rect(box, fill)
+			if preview.cells.has(tile):
+				draw_rect(box, LINE, false)
+	for item in preview.loot:
+		_preview_node(origin + item.pos * unit + Vector2(13, 13), GOLD, false)
+	for enemy in preview.enemies:
+		_preview_node(origin + enemy.pos * unit + Vector2(13, 13), RED, false)
+	_preview_node(origin + preview.entry * unit + Vector2(13, 13), CYAN, true)
+	_preview_node(origin + preview.exit * unit + Vector2(13, 13), CYAN, true)
+	_label(Vector2(521, 742), "入口・出口", 18, CYAN)
+	_label(Vector2(682, 742), "敵", 18, RED)
+	_label(Vector2(765, 742), "物資", 18, GOLD)
+
+
+func _preview_node(center: Vector2, tint: Color, major: bool) -> void:
+	draw_circle(center, 10 if major else 4, tint)
+	if major:
+		draw_circle(center, 5, BG)
+
+
+func _draw_game() -> void:
+	_label(Vector2(48, 128), "B%02dF" % state.floor, 34, TEXT, true)
+	_label(Vector2(175, 125), "最深 B%02dF" % state.depth, 19, MUTED)
+	var remaining = _seconds_left()
+	var fraction = min(1.0, remaining * 1000.0 / MatchGame.TURN_MS)
+	var timer_color = GOLD if fraction < 0.25 else CYAN
+	var floor_rule = "隔離区画" if state.floor <= Dungeon.PRIVATE_FLOORS else (
+		"対人攻撃なし" if state.floor < MatchGame.PVP_FLOOR else "対人攻撃可能")
+	if state.floor == state.depth:
+		floor_rule = "ボス階・対人可能"
+	_label(Vector2(319, 125), floor_rule, 17, RED if state.floor == state.depth else MUTED)
+	_label(Vector2(475, 125), "TURN %d/%d" % [state.turn, state.turn_limit], 17, MUTED, true)
+	_label(Vector2(713, 127), "%0.1f" % remaining, 29, timer_color, true)
+	draw_rect(Rect2(48, 144, 748, 4), LINE)
+	draw_rect(Rect2(48, 144, 748 * fraction, 4), timer_color)
+	draw_rect(Rect2(BOARD - Vector2(1, 1), Vector2(750, 574)), LINE)
+	draw_rect(Rect2(BOARD, Vector2(748, 572)), DEEP)
+	_draw_status()
+	_draw_controls()
+	_draw_standings()
+	if equip_open:
+		_draw_equipment()
+	var info = [] if equip_open else _hover_info(_mouse_tile())
+	if not info.empty():
+		_label(Vector2(48, 794), info[0], 20, info[2])
+		_label(Vector2(48, 830), info[1], 18, MUTED)
+	elif equip_open:
+		_label(Vector2(48, 794), "装備の変更と破棄は1ターン使う   ／   EかEscでマップに戻る", 20, MUTED)
+		_label(Vector2(48, 830), "この画面を開いている間も試合は進みます。", 18, GOLD)
+	else:
+		_label(Vector2(48, 794), "床をクリックで自動移動   ／   Spaceで停止   ／   Eで装備画面", 20, MUTED)
+		_label(Vector2(48, 830), "階段・ゲート", 17, CYAN)
+		_label(Vector2(187, 830), "物資・販売端末", 17, GOLD)
+		_label(Vector2(340, 830), "敵や物資にカーソルを合わせると詳細を表示", 17, MUTED)
+	if session.mode == "solo":
+		_button(Rect2(990, 796, 162, BUTTON_HEIGHT), "メニューに戻る", "leave")
+	if not candidates.empty():
+		_draw_candidates()
+
+
+func _draw_status() -> void:
+	_panel(Rect2(CARD_X, 101, CARD_W, 202))
+	var x = CARD_X + 19
+	_draw_player_sprite(self, state.slot, Vector2(x, 108), 2)
+	_label(Vector2(x + 38, 131), "P%d" % (state.slot + 1), 22, PLAYER_COLORS[state.slot], true)
+	_label(Vector2(x + 99, 131), "あなた" if state.hp > 0 else "脱落", 20, TEXT if state.hp > 0 else RED)
+	_label(Vector2(x + 177, 131), "Lv%d" % state.level, 20, GOLD, true)
+	_label(Vector2(x + 233, 131), _xp_text(), 16, MUTED, true)
+	_label(Vector2(x, 163), "HP", 18, MUTED, true)
+	_label(Vector2(x + 192, 163), "%02d / %02d" % [state.hp, state.max_hp], 18, TEXT, true)
+	if state.max_hp <= 20:
+		var pip = 290.0 / state.max_hp
+		for i in range(state.max_hp):
+			draw_rect(Rect2(x + round(i * pip), 170, round(pip) - 5, 7), CYAN if i < state.hp else LINE)
+	else:
+		draw_rect(Rect2(x, 170, 286, 7), LINE)
+		draw_rect(Rect2(x, 170, round(286.0 * state.hp / state.max_hp), 7), CYAN)
+	draw_rect(Rect2(x, 181, 286, 3), LINE)
+	var growth = 1.0 if state.xp_next == 0 else float(state.xp) / state.xp_next
+	draw_rect(Rect2(x, 181, round(286 * growth), 3), GOLD)
+	_label(Vector2(x, 206), "%d G" % state.gold, 21, GOLD, true)
+	_label(Vector2(x + 116, 206), "回復パック ×%d" % state.packs, 18)
+	draw_texture_rect(icons[state.weapon], Rect2(x, 216, 24, 24), false)
+	_label(Vector2(x + 30, 234), "攻撃%d 射程%d" % [state.atk, state.range], 17)
+	draw_texture_rect(icons[state.armor], Rect2(x + 148, 216, 24, 24), false)
+	_label(Vector2(x + 178, 234), "防御%d%s" % [state.def, " 隠密" if state.stealth else ""], 17)
+	if state.hurt > 0:
+		_label(Vector2(x, 264), "被ダメージ %d" % state.hurt, 18, RED)
+		_label(Vector2(x, 290), state.note, 17, MUTED)
+	else:
+		var note = _floor_hint() if state.note.empty() else state.note
+		_label(Vector2(x, 276), note, 17, MUTED)
+
+
+func _xp_text() -> String:
+	return "MAX" if state.xp_next == 0 else "%d/%d" % [state.xp, state.xp_next]
+
+
+func _floor_hint() -> String:
+	if state.hp <= 0:
+		return ""
+	if state.shop == state.pos:
+		return "A  回復パック 8 G  /  残り %d" % state.stock
+	if state.exit == state.pos:
+		return "D  下り階段"
+	for item in state.loot:
+		if item.pos == state.pos:
+			return "W  %s" % _loot_name(item)
+	if state.boss:
+		return "ボスを倒すとゲートに入れる"
+	return ""
+
+
+func _draw_controls() -> void:
+	_panel(Rect2(CARD_X, 316, CARD_W, 241))
+	var x = CARD_X + 19
+	_label(Vector2(x, 348), "選択中", 17, MUTED)
+	var status = "待機" if selection_text.empty() else selection_text
+	_label(Vector2(x, 381), status if state.hp > 0 else "試合終了まで待機", 25, CYAN)
+	draw_line(Vector2(x, 397), Vector2(1133, 397), LINE)
+	var hints = [["W", "回収"], ["A", "購入"], ["S", "回復"], ["D", "階段"]]
+	for i in range(hints.size()):
+		var at = Vector2(x + (i % 2) * 148, 413 + int(i / 2) * 42)
+		draw_rect(Rect2(at, Vector2(34, 29)), DEEP)
+		draw_rect(Rect2(at, Vector2(34, 29)), LINE, false)
+		_label(at + Vector2(10, 21), hints[i][0], 19, CYAN, true)
+		_label(at + Vector2(45, 21), hints[i][1], 20)
+	_label(Vector2(x, 533), "SPACE", 19, CYAN, true)
+	_label(Vector2(x + 72, 533), "待機", 20)
+	var toggle = Rect2(x + 148, 512, 142, 29)
+	var enabled = state.hp > 0 and candidates.empty()
+	var chip = Rect2(toggle.position, Vector2(34, 29))
+	draw_rect(chip, Color("#1a3042") if equip_open else DEEP)
+	draw_rect(chip, CYAN if equip_open or (enabled and toggle.has_point(pointer)) else LINE, false)
+	_label(chip.position + Vector2(10, 21), "E", 19, CYAN, true)
+	_label(chip.position + Vector2(45, 21), "閉じる" if equip_open else "装備", 20)
+	if enabled:
+		actions.append({"bounds": toggle, "intent": "equipment"})
+
+
+func _draw_equipment() -> void:
+	_panel(Rect2(BOARD - Vector2(1, 1), Vector2(750, 574)))
+	_label(Vector2(64, 204), "装備", 22, CYAN)
+	_label(Vector2(130, 204), "Lv%d  EXP %s   レベル補正 攻撃+%d 最大HP+%d" % [state.level, _xp_text(),
+		Catalog.level_atk(state.level), Catalog.level_hp(state.level)], 17, GOLD)
+	_button(Rect2(672, 182, 108, 34), "閉じる", "equipment")
+	_draw_equipped(Rect2(64, 224, 352, 76), "武器", state.weapon)
+	_draw_equipped(Rect2(428, 224, 352, 76), "防具", state.armor)
+	_label(Vector2(64, 328), "所持品  %d / %d" % [state.bag.size(), Catalog.BAG_LIMIT], 18, MUTED)
+	for i in range(Catalog.BAG_LIMIT):
+		var bounds = Rect2(BAG_ROW + Vector2(0, i * BAG_ROW_STEP), Vector2(716, 60))
+		draw_rect(bounds, DEEP)
+		draw_rect(bounds, LINE, false)
+		var at = bounds.position
+		if i >= state.bag.size():
+			_label(at + Vector2(62, 36), "空き", 17, LINE)
+			continue
+		var id = state.bag[i]
+		var item = Catalog.gear(id)
+		draw_texture_rect(icons[id], Rect2(at + Vector2(12, 12), Vector2(36, 36)), false)
+		_label(at + Vector2(62, 25), item.name, 18)
+		_label(at + Vector2(62, 49), item.desc, 15, MUTED)
+		var x = at.x + 246
+		for part in _gear_comparison(id):
+			_label(Vector2(x, at.y + 25), part[0], 16, part[1])
+			x += _font(16).get_string_size(part[0]).x + 10
+		_button(Rect2(at + Vector2(528, 11), Vector2(78, 38)), "装備", "equip_%d" % i, false, state.hp > 0)
+		_button(Rect2(at + Vector2(614, 11), Vector2(90, 38)), "捨てる", "drop_%d" % i, false, state.hp > 0)
+
+
+func _draw_equipped(bounds: Rect2, title: String, id: String) -> void:
+	draw_rect(bounds, DEEP)
+	draw_rect(bounds, CYAN, false)
+	var at = bounds.position
+	draw_texture_rect(icons[id], Rect2(at + Vector2(12, 14), Vector2(48, 48)), false)
+	_label(at + Vector2(74, 31), title, 15, MUTED)
+	_label(at + Vector2(114, 31), Catalog.gear(id).name, 19)
+	_label(at + Vector2(74, 59), _gear_stats(id), 17, MUTED)
+
+
+func _gear_stats(id: String) -> String:
+	var item = Catalog.gear(id)
+	if item.slot == "weapon":
+		return "攻撃%d  射程%d" % [item.atk, item.range]
+	var text = "防御%d" % item.def
+	if item.hp > 0:
+		text += "  最大HP+%d" % item.hp
+	if item.stealth:
+		text += "  隠密"
+	return text
+
+
+# Stat labels for a bag item, colored by how they compare with the equipped gear.
+func _gear_comparison(id: String) -> Array:
+	var item = Catalog.gear(id)
+	var current = Catalog.gear(state[item.slot])
+	var stats = [["攻撃", "atk"], ["射程", "range"]] if item.slot == "weapon" else [["防御", "def"], ["HP", "hp"]]
+	var parts = []
+	for stat in stats:
+		var change = item[stat[1]] - current[stat[1]]
+		var text = "%s%d" % [stat[0], item[stat[1]]]
+		if stat[1] == "hp":
+			if item.hp == 0 and change == 0:
+				continue
+			text = "HP+%d" % item.hp
+		if change != 0:
+			text += "(%+d)" % change
+		parts.append([text, CYAN if change > 0 else (RED if change < 0 else MUTED)])
+	if item.slot == "armor" and (item.stealth or current.stealth):
+		parts.append(["隠密" if item.stealth else "隠密なし",
+			MUTED if item.stealth == current.stealth else (CYAN if item.stealth else RED)])
+	return parts
+
+
+func _loot_name(item: Dictionary) -> String:
+	if item.kind == "pack":
+		return "回復パック ×%d" % item.amount
+	if item.kind == "gear":
+		return Catalog.gear(item.gear).name
+	return "%d G" % item.amount
+
+
+# Title, description, and color for whatever is under the pointer on the map.
+func _hover_info(tile: Vector2) -> Array:
+	for actor in state.actors:
+		if actor.pos != tile or actor.get("dead", false):
+			continue
+		if actor.npc:
+			var info = Catalog.ENEMIES[actor.kind]
+			var text = "%s   HP %d/%d   攻撃%d   防御%d" % [info.name, actor.hp, actor.max_hp, actor.power, actor.def]
+			text += "   EXP%d" % actor.xp
+			return [text + ("   次は停止" if actor.resting else ""), info.desc, RED]
+		if actor.id != state.slot:
+			return ["P%d   Lv%d   HP %d" % [actor.id + 1, actor.level, actor.hp], "%s（%s）   %s（%s）" % [
+				Catalog.gear(actor.weapon).name, _gear_stats(actor.weapon),
+				Catalog.gear(actor.armor).name, _gear_stats(actor.armor)], PLAYER_COLORS[actor.id]]
+	for item in state.loot:
+		if item.pos == tile:
+			if item.kind == "gear":
+				return ["%s   %s" % [_loot_name(item), _gear_stats(item.gear)], Catalog.gear(item.gear).desc, GOLD]
+			return [_loot_name(item), "HPを%d回復する。" % Catalog.pack_heal(state.max_hp) if item.kind == "pack" else "販売端末で使えるお金。", GOLD]
+	return []
+
+
+func _draw_standings() -> void:
+	_panel(Rect2(CARD_X, 570, CARD_W, 176))
+	var x = CARD_X + 19
+	_label(Vector2(x, 601), "行動順", 20, MUTED)
+	if session.mode == "solo":
+		_label(Vector2(x + 100, 600), "CPU", 17, MUTED, true)
+		for i in range(state.cpu_level):
+			_draw_star(Vector2(x + 147 + (i % 8) * 18, 586 + int(i / 8) * 16), 7, true)
+	for i in range(state.order.size()):
+		var slot = state.order[i]
+		var player = state.players[slot]
+		var color = PLAYER_COLORS[slot] if player.alive else MUTED
+		var y = 629 + i * 29
+		_label(Vector2(x, y), "%d" % (i + 1), 17, MUTED, true)
+		_draw_player_sprite(self, slot, Vector2(x + 30, y - 12), 1)
+		_label(Vector2(x + 52, y), "P%d" % (slot + 1), 18, color, true)
+		_label(Vector2(x + 100, y), "CPU" if player.cpu else ("YOU" if slot == state.slot else ""), 18, color, true)
+		_label(Vector2(x + 177, y), "B%02dF" % player.floor, 18, color, true)
+		if player.alive:
+			_label(Vector2(x + 239, y), "Lv%d" % player.level, 18, color, true)
+		else:
+			_label(Vector2(x + 239, y), "脱落", 18, RED)
+
+
+func _draw_candidates() -> void:
+	var bounds = _candidate_bounds()
+	_panel(bounds)
+	_label(bounds.position + Vector2(15, 31), "対象を選択", 20, CYAN)
+	for i in range(candidates.size()):
+		var row = bounds.position + Vector2(14, 45 + 39 * i)
+		_button(Rect2(row, Vector2(bounds.size.x - 28, 35)), candidates[i].label, "candidate_%d" % i)
+
+
+func _candidate_bounds() -> Rect2:
+	return Rect2(CARD_X, 316, CARD_W, 65 + candidates.size() * 39)
+
+
+func _draw_results() -> void:
+	_label(Vector2(52, 160), "試合結果", 38)
+	_panel(Rect2(273, 218, 654, 483))
+	var title = "引き分け" if state.winner < 0 else "P%d が脱出" % (state.winner + 1)
+	_label(Vector2(308, 283), title, 39, CYAN)
+	_label(Vector2(309, 323), "最深到達階とレベル", 19, MUTED)
+	draw_line(Vector2(307, 350), Vector2(893, 350), LINE)
+	for player in state.players:
+		var i = player.id
+		var y = 394 + i * 49
+		_draw_player_sprite(self, i, Vector2(308, y - 22), 2)
+		_label(Vector2(352, y), "P%d" % (i + 1), 21, PLAYER_COLORS[i], true)
+		_label(Vector2(410, y), "あなた" if i == state.slot else ("CPU" if player.cpu else ""), 19, MUTED)
+		_label(Vector2(560, y), "Lv%d" % player.level, 20, MUTED, true)
+		_label(Vector2(672, y), "B%02dF" % player.floor, 20, TEXT, true)
+		if state.winner == i:
+			_label(Vector2(795, y), "勝者", 21, CYAN)
+	_button(Rect2(308, 610, 325, 52), "ルームへ戻る" if session.mode == "online" else "メニューへ戻る", "results_back", true)
+
+
+func _load_player_sprites() -> void:
+	for path in PLAYER_SPRITE_PATHS:
+		var texture: Texture
+		if ResourceLoader.exists(path, "Texture"):
+			texture = load(path)
+			texture.flags = 0
+		else:
+			# The command-line launcher also supports a checkout before editor import.
+			var image = Image.new()
+			if image.load(path) != OK:
+				push_error("Could not load player sprite: " + path)
+			else:
+				texture = ImageTexture.new()
+				texture.create_from_image(image, 0)
+		player_sprites.append(texture)
+
+
+func _draw_player_sprite(canvas: CanvasItem, slot: int, position: Vector2, scale: int,
+		facing: Vector2 = Vector2.DOWN, frame: int = 0) -> void:
+	var size = PLAYER_SPRITE_SIZE * scale
+	var bounds = Rect2(position, Vector2(size, size))
+	var texture = player_sprites[slot]
+	if texture != null:
+		var column = PLAYER_FACINGS.find(facing)
+		var source = Rect2(Vector2(column, frame) * PLAYER_SPRITE_SIZE,
+			Vector2(PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE))
+		canvas.draw_texture_rect_region(texture, bounds, source)
+	else:
+		canvas.draw_rect(bounds, PLAYER_COLORS[slot], false)
+
+
+func _create_map() -> void:
+	tilemap = TileMap.new()
+	tilemap.position = BOARD
+	tilemap.cell_size = Vector2(CELL, CELL)
+	tilemap.tile_set = TileSet.new()
+	var palettes = [
+		[WALL_VISIBLE, Color("#969faa")],
+		[Color("#163145"), Color("#244b5d")],
+		[WALL_EXPLORED, Color("#54606d")],
+		[Color("#102232"), Color("#173145")]
+	]
+	for id in range(palettes.size()):
+		var image = Image.new()
+		image.create(CELL, CELL, false, Image.FORMAT_RGBA8)
+		image.fill(Color("#0d1b2b"))
+		image.fill_rect(Rect2(1, 1, CELL - 2, CELL - 2), palettes[id][0])
+		if id % 2 == 0:
+			image.fill_rect(Rect2(4, 4, CELL - 8, 2), palettes[id][1])
+			image.fill_rect(Rect2(4, CELL - 6, CELL - 8, 2), palettes[id][1])
+		else:
+			image.fill_rect(Rect2(4, 4, 4, 2), palettes[id][1])
+			image.fill_rect(Rect2(CELL - 8, CELL - 6, 4, 2), palettes[id][1])
+		var texture = ImageTexture.new()
+		texture.create_from_image(image, 0)
+		tilemap.tile_set.create_tile(id)
+		tilemap.tile_set.tile_set_texture(id, texture)
+		tilemap.tile_set.tile_set_region(id, Rect2(0, 0, CELL, CELL))
+	add_child(tilemap)
+	overlay = Node2D.new()
+	overlay.connect("draw", self, "_draw_board")
+	add_child(overlay)
+	tilemap.hide()
+	overlay.hide()
+
+
+func _draw_board() -> void:
+	if state.empty() or state.finished:
+		return
+	if state.entry != null:
+		_draw_marker(state.entry, Color("#568a9e"), "in")
+	if state.exit != null:
+		_draw_marker(state.exit, CYAN if state.visible.has(state.exit) else Color("#437a7c"),
+			"gate" if state.floor == state.depth else "down")
+	if state.shop != null:
+		_draw_marker(state.shop, GOLD, "shop")
+	_draw_loot()
+	var tile = _mouse_tile()
+	var attack = []
+	if state.hp > 0 and candidates.empty():
+		attack = _attack_options(tile)
+		if not walk_route.empty():
+			_draw_walk_route(walk_route, GOLD if walk_blocked else CYAN)
+		elif attack.empty() and _points_to_floor(tile):
+			_draw_walk_route(Dungeon.route(walkable, state.pos, tile), Color(0.38, 0.91, 0.84, 0.64))
+	var elapsed = float(OS.get_ticks_msec() - received_at + MatchGame.TURN_MS - state.milliseconds) / 1000.0
+	var stacks = {}
+	for actor in state.actors:
+		if actor.npc:
+			_draw_enemy(actor, elapsed)
+			continue
+		if not stacks.has(actor.pos):
+			stacks[actor.pos] = []
+		stacks[actor.pos].append(actor)
+	for occupied_tile in stacks:
+		_draw_stack(occupied_tile, stacks[occupied_tile], elapsed)
+	for actor in state.actors:
+		_draw_hits(actor, elapsed)
+	if not attack.empty():
+		overlay.draw_rect(_actor_hitbox(tile).grow(2), RED, false, 2)
+
+
+func _draw_loot() -> void:
+	var occupied = {}
+	for actor in state.actors:
+		occupied[actor.pos] = true
+	var piles = {}
+	for item in state.loot:
+		if not piles.has(item.pos):
+			piles[item.pos] = []
+		piles[item.pos].append(item)
+	for tile in piles:
+		var pile = piles[tile]
+		if pile.size() == 1 and not occupied.has(tile):
+			_draw_icon(pile[0], _tile_origin(tile) + Vector2(10, 10), 2)
+			continue
+		# Small icons stay readable below an actor standing on the tile.
+		for i in range(min(3, pile.size())):
+			_draw_icon(pile[i], _tile_origin(tile) + Vector2(3 + i * 13, 31), 1)
+
+
+func _draw_icon(item: Dictionary, at: Vector2, scale: int) -> void:
+	var texture = icons[item.gear if item.kind == "gear" else item.kind]
+	overlay.draw_texture_rect(texture, Rect2(at, Vector2(ICON_SIZE, ICON_SIZE) * scale), false)
+
+
+func _draw_walk_route(route: Array, tint: Color) -> void:
+	if route.empty():
+		return
+	var offset = Vector2(CELL, CELL) * 0.5
+	var start = _tile_origin(state.pos) + offset
+	for tile in route:
+		var finish = _tile_origin(tile) + offset
+		var step = (finish - start).normalized()
+		var tip = finish - step * 6
+		var wing = Vector2(-step.y, step.x) * 6
+		overlay.draw_line(start, tip, DEEP, 5)
+		overlay.draw_line(start, tip, tint, 2)
+		overlay.draw_line(tip, tip - step * 7 + wing, tint, 2)
+		overlay.draw_line(tip, tip - step * 7 - wing, tint, 2)
+		start = finish
+	var target = Rect2(_tile_origin(route.back()) + Vector2(3, 3), Vector2(CELL - 6, CELL - 6))
+	overlay.draw_rect(target, tint, false, 1.5)
+
+
+func _draw_marker(tile: Vector2, color: Color, kind: String) -> void:
+	var origin = _tile_origin(tile)
+	var center = origin + Vector2(22, 22)
+	overlay.draw_rect(Rect2(origin + Vector2(3, 3), Vector2(38, 38)), color, false, 1.5)
+	match kind:
+		"gate":
+			overlay.draw_circle(center, 17, color)
+			overlay.draw_circle(center, 14, DEEP)
+			overlay.draw_circle(center, 9, color)
+			overlay.draw_circle(center, 6, DEEP)
+		"down":
+			for i in range(3):
+				overlay.draw_line(origin + Vector2(9 + i * 4, 13 + i * 8),
+					origin + Vector2(34 - i * 4, 13 + i * 8), color, 2)
+		"shop":
+			overlay.draw_line(center - Vector2(12, 0), center + Vector2(12, 0), color, 2)
+			overlay.draw_line(center - Vector2(0, 12), center + Vector2(0, 12), color, 2)
+
+
+func _draw_enemy(actor: Dictionary, elapsed: float) -> void:
+	var center = _tile_origin(actor.pos) + Vector2(22, 22)
+	if actor.dead:
+		if elapsed < BLAST_SECONDS:
+			var progress = elapsed / BLAST_SECONDS
+			overlay.draw_circle(center, 6 + 14 * progress, Color(1.0, 0.79, 0.47, 0.8 * (1.0 - progress)))
+			for i in range(8):
+				var ray = Vector2.RIGHT.rotated(i * PI / 4)
+				overlay.draw_line(center + ray * (6 + 12 * progress), center + ray * (10 + 14 * progress), RED, 2)
+		return
+	var scale = 3 if actor.kind == "heavy" else 2
+	var size = enemy_sprites[actor.kind][0].get_width() * scale
+	var frame = 0
+	var attacking = actor.motion == MatchGame.MOTION_ATTACK and elapsed < ATTACK_MOTION_SECONDS
+	if actor.pos != actor.from and state.visible.has(actor.from) and elapsed < WALK_MOTION_SECONDS:
+		center += ((actor.from - actor.pos) * CELL * (1.0 - elapsed / WALK_MOTION_SECONDS)).round()
+	elif attacking and actor.kind != "turret" and actor.kind != Catalog.BOSS:
+		center += (actor.facing * sin(elapsed / ATTACK_MOTION_SECONDS * PI) * 8).round()
+	if attacking:
+		frame = 1
+	if actor.hurt > 0 and elapsed < FLASH_SECONDS:
+		frame = 2
+	overlay.draw_circle(center, size * 0.5, Color(1.0, 0.46, 0.53, 0.16))
+	var tint = Color(0.62, 0.66, 0.74) if actor.resting and frame == 0 else Color.white
+	overlay.draw_texture_rect(enemy_sprites[actor.kind][frame],
+		Rect2(center - Vector2(size, size) * 0.5, Vector2(size, size)), false, tint)
+	if attacking and (actor.kind == "turret" or actor.kind == Catalog.BOSS):
+		_draw_beam(center, _tile_origin(actor.strike) + Vector2(22, 22), RED)
+	if actor.hp < actor.max_hp or actor.kind == Catalog.BOSS:
+		var bar = Rect2(_tile_origin(actor.pos) + Vector2(6, 39), Vector2(32, 3))
+		overlay.draw_rect(bar, DEEP)
+		overlay.draw_rect(Rect2(bar.position, Vector2(32.0 * actor.hp / actor.max_hp, 3)), RED)
+
+
+func _draw_beam(from: Vector2, to: Vector2, tint: Color) -> void:
+	overlay.draw_line(from, to, tint, 5)
+	overlay.draw_line(from, to, TEXT, 2)
+	overlay.draw_circle(to, 6, tint)
+
+
+func _draw_hits(actor: Dictionary, elapsed: float) -> void:
+	if not actor.npc and actor.leveled and elapsed < LEVEL_UP_SECONDS:
+		var top = _tile_origin(actor.pos) + Vector2(-8, 2 - 12.0 * elapsed / LEVEL_UP_SECONDS)
+		overlay.draw_string(_font(14, true), top + Vector2(1, 1), "LEVEL UP", BG)
+		overlay.draw_string(_font(14, true), top, "LEVEL UP", CYAN)
+	if actor.hurt <= 0 or elapsed >= DAMAGE_SECONDS:
+		return
+	var rise = 14.0 * elapsed / DAMAGE_SECONDS
+	var at = _tile_origin(actor.pos) + Vector2(25, 16 - rise)
+	overlay.draw_string(_font(17, true), at + Vector2(1, 1), "-%d" % actor.hurt, BG)
+	overlay.draw_string(_font(17, true), at, "-%d" % actor.hurt, GOLD if actor.npc else RED)
+
+
+func _draw_stack(tile: Vector2, actors: Array, elapsed: float) -> void:
+	var center = _tile_origin(tile) + Vector2(22, 22)
+	var multiple = actors.size() > 1
+	var offsets = [Vector2(-7, -7), Vector2(7, -7), Vector2(-7, 7), Vector2(7, 7)]
+	var scale = 1 if multiple else 2
+	var half_size = PLAYER_SPRITE_SIZE * scale / 2
+	for i in range(actors.size()):
+		var actor = actors[i]
+		var at = center - Vector2(half_size, half_size)
+		if actors.size() == 2:
+			at.x += offsets[i].x
+		elif multiple:
+			at += offsets[i]
+		var pose = _player_pose(actor, elapsed, scale)
+		at += pose.offset
+		if actor.id == state.slot:
+			var marker = Rect2(at, Vector2(half_size * 2, half_size * 2)).grow(1)
+			overlay.draw_rect(marker, TEXT, false)
+		_draw_player_sprite(overlay, actor.id, at, scale, actor.facing, pose.frame)
+		if pose.strike:
+			_draw_strike(at + Vector2(half_size, half_size), actor, scale)
+		if not multiple:
+			var badge = _tile_origin(tile) + Vector2(2, 2) + pose.offset
+			overlay.draw_rect(Rect2(badge, Vector2(10, 12)), DEEP)
+			overlay.draw_string(_font(12, true), badge + Vector2(1, 10),
+				str(actor.id + 1), PLAYER_COLORS[actor.id])
+
+
+func _player_pose(actor: Dictionary, elapsed: float, scale: int) -> Dictionary:
+	if actor.motion == MatchGame.MOTION_WALK and elapsed < WALK_MOTION_SECONDS:
+		var progress = elapsed / WALK_MOTION_SECONDS
+		var frame = 1 + (int(progress * 3) + state.turn) % 2
+		var offset = (actor.facing * (progress - 1.0) * CELL).round()
+		return {"offset": offset, "frame": frame, "strike": false}
+	if actor.motion == MatchGame.MOTION_ATTACK and elapsed < ATTACK_MOTION_SECONDS:
+		var progress = elapsed / ATTACK_MOTION_SECONDS
+		var offset = (actor.facing * sin(progress * PI) * 5 * scale).round()
+		return {"offset": offset, "frame": 3, "strike": progress >= 0.18 and progress < 0.8}
+	return {"offset": Vector2.ZERO, "frame": 0, "strike": false}
+
+
+func _draw_strike(center: Vector2, actor: Dictionary, scale: int) -> void:
+	var tint = PLAYER_COLORS[actor.id]
+	var facing = actor.facing
+	var target = _tile_origin(actor.strike) + Vector2(22, 22)
+	match Catalog.gear(actor.weapon).fx:
+		"shot":
+			_draw_beam(center + facing * 7 * scale, target, tint)
+		"thrust":
+			var tip = target if actor.strike != actor.pos else center + facing * 14 * scale
+			overlay.draw_line(center + facing * 5 * scale, tip, tint, 2 * scale)
+			overlay.draw_line(tip - facing * 8 * scale, tip, TEXT, scale)
+		"smash":
+			var impact = center + facing * 12 * scale
+			overlay.draw_arc(impact, 5 * scale, 0, TAU, 16, tint, 2 * scale)
+			overlay.draw_circle(impact, 2 * scale, TEXT)
+		_:
+			var side = Vector2(-facing.y, facing.x)
+			var points = PoolVector2Array([
+				center + (facing * 5 - side * 6) * scale,
+				center + (facing * 10 - side * 2) * scale,
+				center + (facing * 11 + side * 3) * scale,
+				center + (facing * 7 + side * 7) * scale
+			])
+			overlay.draw_polyline(points, tint, 2 * scale)
+			overlay.draw_line(points[1], points[2], TEXT, scale)
+
+
+func _tile_origin(pos: Vector2) -> Vector2:
+	return BOARD + pos * CELL
+
+
+func _mouse_tile() -> Vector2:
+	var point = (pointer - BOARD) / CELL
+	return Vector2(floor(point.x), floor(point.y))
+
+
+func _actor_hitbox(tile: Vector2) -> Rect2:
+	return Rect2(_tile_origin(tile) + Vector2(8, 8), Vector2(28, 28))
+
+
+func _attack_options(tile: Vector2) -> Array:
+	var result = []
+	if not _actor_hitbox(tile).has_point(pointer) or not Catalog.reaches(state.cells, state.pos, tile, state.range):
+		return result
+	for actor in state.actors:
+		if actor.pos == tile and actor.attackable:
+			result.append({"action": {"kind": "attack", "id": actor.id}, "label": _actor_label(actor)})
+	return result
+
+
+func _actor_label(actor: Dictionary) -> String:
+	if actor.npc:
+		return "攻撃　%s" % Catalog.ENEMIES[actor.kind].name
+	return "攻撃　P%d" % (actor.id + 1)
+
+
+func _points_to_floor(tile: Vector2) -> bool:
+	return tile != state.pos and state.cells.get(tile, false)
+
+
+func _refresh_walkable() -> void:
+	walkable.clear()
+	for cell in state.cells:
+		if state.cells[cell]:
+			walkable[cell] = true
+
+
+func _start_walk(tile: Vector2) -> void:
+	var route = Dungeon.route(walkable, state.pos, tile)
+	if route.empty():
+		if walk_route.empty():
+			selection_text = "通れる経路がありません"
+		return
+	walk_route = route
+	_send_walk_step()
+
+
+func _send_walk_step() -> void:
+	var next = walk_route[0]
+	walk_blocked = false
+	for actor in state.actors:
+		if actor.npc and not actor.dead and actor.pos == next:
+			walk_blocked = true
+			break
+	selection_text = "前方の敵で一時停止" if walk_blocked else "自動移動  残り%dマス" % walk_route.size()
+	if _seconds_left() > 0:
+		var action = {"kind": "wait"} if walk_blocked else {"kind": "move", "pos": next}
+		session.send_action(state.number, state.turn, action)
+
+
+func _stop_walk() -> void:
+	walk_route.clear()
+	walk_blocked = false
+
+
+func _seconds_left() -> float:
+	return max(0.0, (state.milliseconds - (OS.get_ticks_msec() - received_at)) / 1000.0)
+
+
+func _session_changed() -> void:
+	actions.clear()
+	state = {}
+	equip_open = false
+	candidates.clear()
+	_stop_walk()
+	_sync_fields()
+	_sync_board()
+
+
+func _snapshot(data: Dictionary) -> void:
+	actions.clear()
+	if state.empty() or state.number != data.number or state.floor != data.floor or data.finished or data.hp <= 0:
+		_stop_walk()
+	if state.empty() or state.number != data.number or data.finished or data.hp <= 0:
+		equip_open = false
+	state = data
+	candidates.clear()
+	selection_text = ""
+	received_at = OS.get_ticks_msec()
+	_refresh_walkable()
+	if not walk_route.empty():
+		if state.pos == walk_route[0]:
+			walk_route.pop_front()
+		if walk_route.empty():
+			selection_text = "目的地に到着"
+		else:
+			_send_walk_step()
+	_sync_fields()
+	_sync_board()
+
+
+func _is_lobby_host() -> bool:
+	if session.mode != "online" or session.lobby.empty():
+		return false
+	for i in range(4):
+		if session.lobby.ready[i] != null:
+			return i == session.lobby.slot
+	return false
+
+
+func _sync_fields() -> void:
+	var show_fields = state.empty() and menu_tab == "online" and session.mode == "menu"
+	address_field.visible = show_fields
+	code_field.visible = show_fields
+	var lobby_host = state.empty() and _is_lobby_host()
+	depth_field.visible = lobby_host or (state.empty() and menu_tab == "solo" and session.mode == "menu")
+	depth_field.rect_position.y = 550 if lobby_host else SOLO_DEPTH_TOP + 34
+	if depth_field.visible and not depth_field.has_focus():
+		depth_field.text = str(session.lobby.depth if lobby_host else local_depth)
+
+
+func _depth_entered(_value: String) -> void:
+	_commit_depth()
+
+
+func _commit_depth(step: int = 0) -> void:
+	if not depth_field.visible:
+		return
+	var baseline = session.lobby.depth if session.mode == "online" else local_depth
+	var typed = int(depth_field.text) if depth_field.text.is_valid_integer() else baseline
+	var depth = int(clamp(typed + step, MatchGame.MIN_DEPTH, MatchGame.MAX_DEPTH))
+	depth_field.text = str(depth)
+	if session.mode == "online":
+		session.set_depth(depth)
+	else:
+		local_depth = depth
+
+
+func _sync_board() -> void:
+	var show_board = not state.empty() and not state.finished
+	tilemap.visible = show_board and not equip_open
+	overlay.visible = show_board and not equip_open
+	if not show_board:
+		return
+	tilemap.clear()
+	for cell in state.cells:
+		var variant = int(state.cells[cell])
+		if not state.visible.has(cell):
+			variant += 2
+		tilemap.set_cellv(cell, variant)
+
+
+func _input(event: InputEvent) -> void:
+	if _server_only or session == null:
+		return
+	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT and event.pressed:
+		pointer = get_local_mouse_position()
+		for button in actions:
+			if button.bounds.has_point(pointer):
+				_on_button(button.intent)
+				get_tree().set_input_as_handled()
+				return
+		if not state.empty() and not state.finished and state.hp > 0:
+			if not candidates.empty() and _candidate_bounds().has_point(pointer):
+				return
+			candidates.clear()
+			if equip_open:
+				return
+			var tile = _mouse_tile()
+			var targets = _attack_options(tile)
+			if not targets.empty():
+				_pick_option(targets)
+			elif _points_to_floor(tile):
+				_start_walk(tile)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if state.empty() or state.finished or state.hp <= 0:
+			return
+		if event.scancode == KEY_E or (event.scancode == KEY_ESCAPE and equip_open):
+			_toggle_equipment()
+			return
+		if not event.scancode in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SPACE]:
+			return
+		candidates.clear()
+		match event.scancode:
+			KEY_W:
+				var items = []
+				for item in state.loot:
+					if item.pos == state.pos:
+						items.append({"action": {"kind": "pickup", "id": item.id}, "label": _loot_name(item)})
+				_pick_option(items)
+			KEY_A:
+				_choose({"kind": "buy"}, "購入")
+			KEY_S:
+				_choose({"kind": "heal"}, "回復")
+			KEY_D:
+				_choose({"kind": "stairs"}, "階段")
+			KEY_SPACE:
+				_choose({"kind": "wait"}, "待機")
+
+
+func _pick_option(options: Array) -> void:
+	if options.size() == 1:
+		_choose(options[0].action, options[0].label)
+	elif options.size() > 1:
+		if not walk_route.empty():
+			_choose({"kind": "wait"}, "待機")
+		candidates = options.slice(0, MAX_CANDIDATES - 1)
+
+
+func _choose(action: Dictionary, label: String) -> void:
+	if not state.empty() and not state.finished and state.hp > 0:
+		_stop_walk()
+		selection_text = label
+		candidates.clear()
+		if _seconds_left() > 0:
+			session.send_action(state.number, state.turn, action)
+
+
+func _toggle_equipment() -> void:
+	candidates.clear()
+	equip_open = not equip_open
+	_sync_board()
+
+
+func _choose_gear(kind: String, index: int) -> void:
+	if index < state.bag.size():
+		var id = state.bag[index]
+		_choose({"kind": kind, "index": index, "gear": id},
+			"%s　%s" % ["装備" if kind == "equip" else "破棄", Catalog.gear(id).name])
+
+
+func _on_button(intent: String) -> void:
+	if intent == "equipment":
+		_toggle_equipment()
+		return
+	if intent.begins_with("equip_") or intent.begins_with("drop_"):
+		_choose_gear(intent.get_slice("_", 0), int(intent.get_slice("_", 1)))
+		return
+	if intent.begins_with("cpu_level_"):
+		cpu_level = int(intent.get_slice("_", 2))
+		return
+	if intent.begins_with("candidate_"):
+		var index = int(intent.get_slice("_", 1))
+		if index < candidates.size():
+			_choose(candidates[index].action, candidates[index].label)
+		return
+	match intent:
+		"solo_tab", "online_tab":
+			menu_tab = "solo" if intent == "solo_tab" else "online"
+			_sync_fields()
+		"depth_up", "depth_down":
+			_commit_depth(1 if intent == "depth_up" else -1)
+		"solo_start":
+			_commit_depth()
+			session.start_solo(local_depth, cpu_level)
+		"join":
+			session.join(address_field.text, code_field.text)
+		"ready":
+			_commit_depth()
+			session.toggle_ready()
+		"leave":
+			session.leave()
+		"results_back":
+			session.return_after_match()
