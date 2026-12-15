@@ -14,7 +14,10 @@ const PROFILE_PATH = "user://player.cfg"
 var _preferred_character = -1
 var _requested_character = -1
 var player_name = ""
-var characters = [0, 1, 2, 3]
+# RETRO mode: shows the screen in the four green shades of an old handheld LCD.
+var monochrome = false
+# A character for every possible seat; only the first seats of a match use theirs.
+var characters = range(MatchGame.MAX_PLAYERS)
 var mode = "menu"
 var message = ""
 var lobby = {}
@@ -26,10 +29,13 @@ var _server = false
 var _depth = MatchGame.MIN_DEPTH
 var _match_number = 0
 var _sequence = 0
-var _members = [{}, {}, {}, {}]
+var _members = []
 # Seats the room host handed to the CPU; their entry in _members stays empty.
-var _cpu_slots = [false, false, false, false]
+var _cpu_slots = []
+# Seats in use; the room host chooses between MatchGame.MIN_PLAYERS and MatchGame.MAX_PLAYERS.
+var _player_count = MatchGame.DEFAULT_PLAYERS
 var _cpu_level = MatchGame.CPU_DEFAULT_LEVEL
+var _turn_seconds = MatchGame.DEFAULT_TURN_SECONDS
 var _peer_slots = {}
 var _token = ""
 var _endpoint = ""
@@ -79,6 +85,7 @@ func load_profile() -> void:
 	var profile = ConfigFile.new()
 	if profile.load(PROFILE_PATH) != OK:
 		return
+	monochrome = profile.get_value("display", "monochrome", false) == true
 	var nickname = profile.get_value("player", "name", "")
 	if typeof(nickname) == TYPE_STRING:
 		player_name = clean_name(nickname)
@@ -93,6 +100,7 @@ func load_profile() -> void:
 func _save_profile() -> void:
 	var profile = ConfigFile.new()
 	profile.set_value("player", "name", player_name)
+	profile.set_value("display", "monochrome", monochrome)
 	if _preferred_character >= 0:
 		profile.set_value("player", "character", MatchGame.Catalog.CHARACTERS[_preferred_character][1])
 	if profile.save(PROFILE_PATH) != OK:
@@ -106,15 +114,27 @@ func set_player_name(value: String) -> void:
 		_save_profile()
 
 
+func set_monochrome(value: bool) -> void:
+	if value != monochrome:
+		monochrome = value
+		_save_profile()
+
+
 func _remember_character(id: int) -> void:
 	if id != _preferred_character and _assign_character(0, id):
 		_preferred_character = id
 		_save_profile()
 
 
+func _init() -> void:
+	for _i in range(MatchGame.MAX_PLAYERS):
+		_members.append({})
+		_cpu_slots.append(false)
+
+
 func _names() -> Array:
 	var names = []
-	for i in range(4):
+	for i in range(MatchGame.MAX_PLAYERS):
 		var nickname = ""
 		if _server and not _members[i].empty():
 			nickname = _members[i].nickname
@@ -124,16 +144,22 @@ func _names() -> Array:
 	return names
 
 
-func start_solo(depth: int, cpu_level: int = MatchGame.CPU_DEFAULT_LEVEL) -> void:
+# You take the first seat and the CPU all the others.
+func start_solo(depth: int, cpu_level: int = MatchGame.CPU_DEFAULT_LEVEL,
+		turn_seconds: int = MatchGame.DEFAULT_TURN_SECONDS, count: int = MatchGame.DEFAULT_PLAYERS) -> void:
 	_close_client()
 	player_slot = 0
 	mode = "solo"
-	_begin_match(depth, [false, true, true, true], cpu_level)
+	var cpu_slots = [false]
+	for _i in range(clamp(count, MatchGame.MIN_PLAYERS, MatchGame.MAX_PLAYERS) - 1):
+		cpu_slots.append(true)
+	_begin_match(depth, cpu_slots, cpu_level, turn_seconds)
 
 
 func host_server(port: int, code: String) -> int:
 	var peer = NetworkedMultiplayerENet.new()
-	var error = peer.create_server(port, 8)
+	# Every seat can hold a person, with room for a few who reconnect or are turned away.
+	var error = peer.create_server(port, MatchGame.MAX_PLAYERS + 4)
 	if error != OK:
 		return error
 	_server = true
@@ -142,7 +168,8 @@ func host_server(port: int, code: String) -> int:
 	if room_code.empty():
 		room_code = _random_token(3).to_upper()
 	get_tree().network_peer = peer
-	print("DEEP RELAY  UDP %d  /  ROOM %s" % [port, room_code])
+	print("%s ver%s  UDP %d  /  ROOM %s" % [ProjectSettings.get_setting("application/config/name"),
+		ProjectSettings.get_setting("application/config/version"), port, room_code])
 	return OK
 
 
@@ -234,6 +261,16 @@ func set_cpu_level(value: int) -> void:
 		rpc_id(1, "_request_cpu_level", value)
 
 
+func set_player_count(value: int) -> void:
+	if mode == "online":
+		rpc_id(1, "_request_player_count", value)
+
+
+func set_turn_seconds(value: int) -> void:
+	if mode == "online":
+		rpc_id(1, "_request_turn_seconds", value)
+
+
 func toggle_ready() -> void:
 	if mode == "online":
 		rpc_id(1, "_request_ready")
@@ -293,25 +330,25 @@ func send_action(number: int, turn: int, action: Dictionary) -> void:
 		rpc_id(1, "_request_action", number, turn, _sequence, action)
 
 
-func _begin_match(depth: int, cpu_slots: Array, cpu_level: int) -> void:
+func _begin_match(depth: int, cpu_slots: Array, cpu_level: int, turn_seconds: int) -> void:
 	_match_number += 1
 	var game = MatchGame.new()
 	var now = OS.get_ticks_msec()
-	if not game.begin(depth, _match_number, cpu_slots, now, cpu_level):
+	if not game.begin(depth, _match_number, cpu_slots, now, cpu_level, turn_seconds):
 		if _server:
 			for member in _members:
 				if not member.empty():
 					member.ready = false
-			_publish_lobby("ダンジョン生成に失敗しました")
+			_publish_lobby("ビルの生成に失敗しました")
 		else:
 			mode = "menu"
-			_set_message("ダンジョン生成に失敗しました")
+			_set_message("ビルの生成に失敗しました")
 		return
 	game.names = _names()
 	game.characters = characters.duplicate()
 	match_game = game
 	now = OS.get_ticks_msec()
-	game.deadline = now + MatchGame.TURN_MS
+	game.deadline = now + game.turn_ms
 	_publish_state(now)
 
 
@@ -340,7 +377,7 @@ func _publish_lobby(status: String = "") -> void:
 		public_slots.append(null if member.empty() else member.ready)
 	for peer_id in _peer_slots:
 		rpc_id(peer_id, "_receive_lobby", {"slot": _peer_slots[peer_id], "depth": _depth,
-			"names": names, "characters": characters, "ready": public_slots, "cpu": _cpu_slots, "cpu_level": _cpu_level, "code": room_code, "message": status})
+			"names": names, "characters": characters, "ready": public_slots, "cpu": _cpu_slots, "cpu_level": _cpu_level, "turn_seconds": _turn_seconds, "count": _player_count, "code": room_code, "message": status})
 
 
 func _connected() -> void:
@@ -397,7 +434,7 @@ master func _request_join(code, token, nickname, preferred = -1) -> void:
 				slot = i
 				break
 	else:
-		for i in range(_members.size()):
+		for i in range(_player_count):
 			if _members[i].empty() and not _cpu_slots[i]:
 				slot = i
 				if typeof(preferred) == TYPE_INT and preferred >= 0:
@@ -435,7 +472,7 @@ master func _request_depth(value) -> void:
 master func _request_slot_cpu(slot, cpu) -> void:
 	if not _from_host() or typeof(slot) != TYPE_INT or typeof(cpu) != TYPE_BOOL:
 		return
-	if slot < 0 or slot >= _members.size() or not _members[slot].empty() or _cpu_slots[slot] == cpu:
+	if slot < 0 or slot >= _player_count or not _members[slot].empty() or _cpu_slots[slot] == cpu:
 		return
 	_cpu_slots[slot] = cpu
 	# Everyone confirms the new line-up, so switching a seat never starts the match by itself.
@@ -453,17 +490,47 @@ master func _request_cpu_level(value) -> void:
 		_publish_lobby()
 
 
+# Seats with a person in them stay, so the count never drops below the last one taken.
+master func _request_player_count(value) -> void:
+	if not _from_host() or typeof(value) != TYPE_INT or value == _player_count:
+		return
+	if value < MatchGame.MIN_PLAYERS or value > MatchGame.MAX_PLAYERS or value < lowest_player_count():
+		return
+	_player_count = value
+	for member in _members:
+		if not member.empty():
+			member.ready = false
+	_publish_lobby()
+
+
+# The fewest seats that still keep every person in the room.
+func lowest_player_count() -> int:
+	var count = MatchGame.MIN_PLAYERS
+	for i in range(_members.size()):
+		if not _members[i].empty():
+			count = i + 1
+	return count
+
+
+master func _request_turn_seconds(value) -> void:
+	if not _from_host() or not MatchGame.valid_turn_seconds(value):
+		return
+	if value != _turn_seconds:
+		_turn_seconds = value
+		_publish_lobby()
+
+
 master func _request_ready() -> void:
 	var peer_id = get_tree().get_rpc_sender_id()
 	if not _server or match_game != null or not _peer_slots.has(peer_id):
 		return
 	var member = _members[_peer_slots[peer_id]]
 	member.ready = not member.ready
-	for i in range(_members.size()):
+	for i in range(_player_count):
 		if not _cpu_slots[i] and (_members[i].empty() or not _members[i].ready):
 			_publish_lobby()
 			return
-	_begin_match(_depth, _cpu_slots.duplicate(), _cpu_level)
+	_begin_match(_depth, _cpu_slots.slice(0, _player_count - 1), _cpu_level, _turn_seconds)
 
 
 master func _request_lobby() -> void:

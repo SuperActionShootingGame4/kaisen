@@ -8,7 +8,9 @@ engine=${GODOT_BIN:-godot3}
 templates=${GODOT_TEMPLATES:-$HOME/.local/share/godot/templates/3.6.stable}
 # 署名鍵。なくすと、配布済みのアプリを上書き更新できなくなる。
 key_dir=${DEEP_RELAY_KEY_DIR:-$HOME/.config/deep-relay}
-version=${1:-0.1.0}
+# バージョンは project.godot の config/version と同じ値にする。ゲーム画面にも表示される。
+project_version=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' "$project_dir/project.godot")
+version=${1:-$project_version}
 # PC上のエミュレーターで試す場合は X86_64=true を付ける。
 x86_64=${X86_64:-false}
 
@@ -22,6 +24,7 @@ case "$version" in
     *.*.*) ;;
     *) fail 'バージョンは 0.1.0 の形で指定してください。' ;;
 esac
+[ "$version" = "$project_version" ] || fail "バージョン $version が project.godot の config/version ($project_version) と違います。先に project.godot を書き換えてください。"
 code=$(printf '%s' "$version" | awk -F. '{ print $1 * 10000 + $2 * 100 + $3 }')
 
 if [ ! -x "${JAVA_HOME:-}/bin/keytool" ]; then
@@ -44,7 +47,7 @@ if [ ! -f "$key_dir/release.keystore" ]; then
     mkdir -p "$key_dir"
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$key_dir/password"
     keytool -genkeypair -keystore "$key_dir/release.keystore" -alias deeprelay -keyalg RSA -keysize 2048 \
-        -validity 10000 -dname 'CN=DEEP RELAY' -storetype PKCS12 \
+        -validity 10000 -dname 'CN=Kaisen' -storetype PKCS12 \
         -storepass:file "$key_dir/password" >/dev/null 2>&1
     printf '署名鍵を作成しました。バックアップしてください。 %s\n' "$key_dir"
 fi
@@ -95,7 +98,7 @@ keystore/release_password="$password"
 version/code=$code
 version/name="$version"
 package/unique_name="org.deeprelay.game"
-package/name="DEEP RELAY"
+package/name="Kaisen"
 package/signed=true
 launcher_icons/main_192x192="res://assets/android/icon_192.png"
 launcher_icons/adaptive_foreground_432x432="res://assets/android/icon_foreground_432.png"
@@ -110,9 +113,11 @@ permissions/access_network_state=true
 EOF
 
 install -d -m 755 "$project_dir/export"
+# export/ はGitの管理外。Godotにも読み込ませない。
+touch "$project_dir/export/.gdignore"
 suffix=
 [ "$x86_64" = true ] && suffix=-emulator
-output="$project_dir/export/deep-relay-$version$suffix.apk"
+output="$project_dir/export/kaisen-$version$suffix.apk"
 log="$work/log"
 XDG_CONFIG_HOME=$work/config "$engine" --no-window --path "$work/project" --editor --quit > "$log" 2>&1 || true
 XDG_CONFIG_HOME=$work/config "$engine" --no-window --path "$work/project" --export Android "$work/out.apk" >> "$log" 2>&1 || true

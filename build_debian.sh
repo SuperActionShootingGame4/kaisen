@@ -17,6 +17,8 @@ if [ ! -s "$template" ]; then
     exit 1
 fi
 mkdir -p "$work/game" "$work/home" "$root/export"
+# export/ はGitの管理外。Godotにも読み込ませない。
+touch "$root/export/.gdignore"
 cp -R "$root/project.godot" "$root/main.tscn" "$root/scripts" "$root/assets" "$work/game/"
 cat > "$work/game/export_presets.cfg" <<PRESET
 [preset.0]
@@ -39,7 +41,7 @@ texture_format/etc2=false
 PRESET
 
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/config" XDG_DATA_HOME="$work/home/data" XDG_CACHE_HOME="$work/home/cache"
-output=deep-relay-debian13-amd64
+output=kaisen-debian13-amd64
 build() {
     "$engine" --no-window --path "$work/game" --editor --quit &&
     "$engine" --no-window --path "$work/game" --export Linux "$work/$output"
@@ -53,6 +55,6 @@ install -m 755 "$work/$output" "$root/export/$output"
 printf '出力先  %s/export/%s\n' "$root" "$output"
 mkdir -p "$work/$output-bundle/licenses"
 install -m 755 "$work/$output" "$work/$output-bundle/$output"
-cp "$root/ゲームマニュアル.md" "$work/$output-bundle/"
+cp "$root/manual.md" "$root/bestiary.md" "$root/enemies.png" "$work/$output-bundle/"
 cp "$root"/assets/*-LICENSE.txt "$work/$output-bundle/licenses/"
 tar -C "$work" -czf "$root/export/$output.tar.gz" "$output-bundle"

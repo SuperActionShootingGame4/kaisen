@@ -2,8 +2,9 @@ extends Reference
 
 const Catalog = preload("res://scripts/catalog.gd")
 const WIDTH = 56
-const PRIVATE_ENEMIES = [["drone", "drone", "drone", "drone"], ["drone", "spider", "drone", "drone"],
-	["spider", "drone", "spider", "drone"], ["sentry", "drone", "spider", "drone"]]
+const Book = preload("res://scripts/bestiary.gd")
+# Enemies in each walled-off quarter on 1F to 4F.
+const PRIVATE_ENEMY_COUNT = 4
 # The last column and row of a walled-off quarter; its mirror images leave two wall tiles in between.
 const ZONE = Vector2(26, 14)
 const LOOT_ID = 200
@@ -15,20 +16,56 @@ const HEIGHT = 32
 # Every player explores a walled-off quarter on these floors and meets the others right below them.
 const PRIVATE_FLOORS = 4
 const DIRECTIONS = [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
+const DIAGONALS = [Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]
+# Walking and melee use all eight; level generation keeps to the four straight directions.
+const NEIGHBORS = DIRECTIONS + DIAGONALS
 
 
 static func distance(a: Vector2, b: Vector2) -> int:
 	return int(abs(a.x - b.x) + abs(a.y - b.y))
 
 
+# One step to a touching tile. A diagonal step may not cut a corner: both tiles beside it must be floor.
+static func can_step(cells: Dictionary, from: Vector2, to: Vector2) -> bool:
+	var delta = to - from
+	if not NEIGHBORS.has(delta) or not cells.get(to, false):
+		return false
+	return delta.x == 0 or delta.y == 0 or (cells.get(Vector2(to.x, from.y), false) and cells.get(Vector2(from.x, to.y), false))
+
+
+# Steps needed to walk from start to each tile in eight directions, never cutting a corner.
+static func walk_distances(cells: Dictionary, start: Vector2, limit: int = 400) -> Dictionary:
+	var found = {start: 0}
+	var queue = [start]
+	var index = 0
+	while index < queue.size():
+		var pos = queue[index]
+		index += 1
+		if found[pos] >= limit:
+			continue
+		for direction in NEIGHBORS:
+			var next = pos + direction
+			if not found.has(next) and cells.has(next) and can_step(cells, pos, next):
+				found[next] = found[pos] + 1
+				queue.append(next)
+	return found
+
+
 static func generate(rng: RandomNumberGenerator, number: int, last: bool = false) -> Dictionary:
 	for _attempt in range(50):
 		var floor_data = _layout(rng, number)
-		if last and not _place_boss(floor_data, number):
+		if not _valid(floor_data, number):
 			continue
-		if _valid(floor_data, number):
-			_place_traps(rng, floor_data, number, int(min(9, 3 + number / 4)), last)
-			return floor_data
+		var locked = last or number in Book.BOSSES or number == 254
+		if locked and not _place_boss(floor_data, number):
+			continue
+		_place_traps(rng, floor_data, number, int(min(9, 3 + number / 4)), locked)
+		if number>=126 and number<=150:
+			floor_data.grass = []
+			for cell in floor_data.cells:
+				if rng.randi_range(0,4)==0:
+					floor_data.grass.append(cell)
+		return floor_data
 	return {}
 
 
@@ -40,11 +77,29 @@ static func _place_boss(data: Dictionary, number: int) -> bool:
 			doors.append(data.exit + direction)
 	if doors.size() != 1:
 		return false
-	data.enemies.append(Catalog.enemy(Catalog.BOSS, number, BOSS_ID, doors[0]))
+	var boss = Catalog.enemy(number, number, BOSS_ID, doors[0])
+	boss.gate = true
+	boss.hidden = false
+	# The last two encounters occupy their own arenas.
+	if number >= 254:
+		data.enemies.clear()
+	data.enemies.append(boss)
+	if number == 254:
+		for dir in DIRECTIONS:
+			var pos = doors[0]+dir
+			if data.cells.has(pos) and pos != data.exit:
+				var twin = Catalog.enemy(254,number,BOSS_ID+1,pos)
+				twin.gate = true
+				data.enemies.append(twin)
+				break
+		if data.enemies.size() != 2:
+			return false
 	return true
 
 
-static func generate_private(rng: RandomNumberGenerator, number: int) -> Array:
+# One zone per player. Zones of players beyond the fourth reuse a corner, but each is a separate copy
+# with its own enemies and supplies, and players only meet others of the same zone.
+static func generate_private(rng: RandomNumberGenerator, number: int, count: int = 4) -> Array:
 	for _attempt in range(50):
 		var layout = _private_layout(rng, number)
 		if not _valid(layout, number, 27, 31):
@@ -52,8 +107,8 @@ static func generate_private(rng: RandomNumberGenerator, number: int) -> Array:
 		if number >= TRAP_FLOOR:
 			_place_traps(rng, layout, number, 3, false)
 		var zones = []
-		for slot in range(4):
-			zones.append(_corner_zone(layout, slot))
+		for slot in range(count):
+			zones.append(_corner_zone(layout, slot % 4))
 		return zones
 	return []
 
@@ -109,25 +164,67 @@ static func _private_layout(rng: RandomNumberGenerator, number: int) -> Dictiona
 				cells[Vector2(x, y)] = true
 				room.append(Vector2(x, y))
 	rng_shuffle(room, rng)
-	var positions = []
-	for x in range(left + 1, right):
-		positions.append(Vector2(x, 1))
-	rng_shuffle(positions, rng)
-	positions.insert(2, room.pop_back())
-	var kinds = PRIVATE_ENEMIES[clamp(number - 1, 0, PRIVATE_ENEMIES.size() - 1)]
-	var enemies = []
-	for i in range(kinds.size()):
-		enemies.append(Catalog.enemy(kinds[i], number, 100 + i, positions[i]))
 	var loot = [_supply(0, room.pop_back(), "pack", 1), _supply(1, Vector2(right - 1, lower), "gold", 5),
 		_supply(2, room.pop_back(), "gold", 5), _supply(3, room.pop_back(), "pack", 1)]
-	# Every player receives the same starter upgrade: a weapon on B2F, armor on B3F, either on B4F.
+	# Every player receives the same starter upgrade: a weapon on 2F, armor on 3F, either on 4F.
 	if number >= 2:
 		var slot = {2: "weapon", 3: "armor"}.get(number, "")
 		loot.append(_supply(4, Vector2(right, lower), "gear", 1,
 			Catalog.pick_gear(rng, 1, slot)))
 	var shop = Vector2(left, lower) if number % 2 == 0 else null
-	return {"cells": cells, "entry": entry, "exit": exit, "enemies": enemies,
+	# The floor's own resident guards the short way along the top; the others stand anywhere in the
+	# quarter away from the stairs and the supplies, so that no two matches look alike.
+	var guard_spots = []
+	for x in range(left + 1, right):
+		guard_spots.append(Vector2(x, 1))
+	rng_shuffle(guard_spots, rng)
+	var taken = {shop: true}
+	for item in loot:
+		taken[item.pos] = true
+	var spots = []
+	for cell in cells:
+		if not taken.has(cell) and cell != guard_spots[0] and distance(cell, entry) >= 3 and distance(cell, exit) >= 2:
+			spots.append(cell)
+	rng_shuffle(spots, rng)
+	var kinds = _private_kinds(rng, number)
+	var enemies = [Catalog.enemy(kinds[0], number, 100, guard_spots[0])]
+	for i in range(1, kinds.size()):
+		enemies.append(Catalog.enemy(kinds[i], number, 100 + i, spots.pop_back()))
+	var layout = {"cells": cells, "entry": entry, "exit": exit, "enemies": enemies,
 		"loot": loot, "shop": shop, "stock": 2, "traps": []}
+	# Half the time the quarter is turned upside down, which moves the entry to its other corner.
+	if rng.randi_range(0, 1) == 1:
+		_flip_layout(layout)
+	return layout
+
+
+# The enemies of a walled-off floor: the floor's own resident first, the rest drawn from the residents
+# of the floors up to this one.
+static func _private_kinds(rng: RandomNumberGenerator, number: int) -> Array:
+	var kinds = [number]
+	for _i in range(1, PRIVATE_ENEMY_COUNT):
+		kinds.append(rng.randi_range(1, number))
+	return kinds
+
+
+# Mirrors a quarter top to bottom within its own rows, keeping the exit on the inner edge.
+static func _flip_layout(layout: Dictionary) -> void:
+	var flipped = {}
+	for cell in layout.cells:
+		flipped[_flip(cell)] = true
+	layout.cells = flipped
+	layout.entry = _flip(layout.entry)
+	layout.exit = _flip(layout.exit)
+	if layout.shop != null:
+		layout.shop = _flip(layout.shop)
+	for actor in layout.enemies:
+		actor.pos = _flip(actor.pos)
+	for item in layout.loot:
+		item.pos = _flip(item.pos)
+
+
+static func _flip(pos: Vector2) -> Vector2:
+	return Vector2(pos.x, ZONE.y - pos.y)
 
 
 static func _supply(index: int, pos: Vector2, kind: String, amount: int, gear: String = "") -> Dictionary:
@@ -219,21 +316,17 @@ static func _layout(rng: RandomNumberGenerator, number: int) -> Dictionary:
 		"enemies": enemies, "loot": loot, "shop": shop, "stock": 2, "traps": []}
 
 
-static func _enemy_kind(rng: RandomNumberGenerator, number: int, index: int) -> String:
-	# The first enemy guards the short branch.
-	if index == 0:
-		if number >= 10 and rng.randi_range(0, 2) == 0:
-			return "heavy"
-		if number >= 5 and rng.randi_range(0, 3) == 0:
-			return "turret"
-		return "sentry"
-	var pool = ["drone", "spider"]
-	if number >= 5:
-		pool.append("turret")
-	if number >= 6:
-		pool.append("thief")
-	if number >= 12:
-		pool.append("heavy")
+static func _enemy_kind(rng: RandomNumberGenerator, number: int, index: int) -> int:
+	# The numbered resident guards the short path. Nearby earlier residents fill its block.
+	var top = min(number, 253)
+	while top in Book.BOSSES:
+		top -= 1
+	if index == 0 or (top in [82,109,179,222] and index < 3):
+		return top
+	var pool = []
+	for id in range(max(Book.block_start(top), top - 6), top + 1):
+		if not id in Book.BOSSES:
+			pool.append(id)
 	return pool[rng.randi_range(0, pool.size() - 1)]
 
 
@@ -342,15 +435,16 @@ static func distances(cells: Dictionary, start: Vector2, limit: int = 400) -> Di
 static func route(cells: Dictionary, start: Vector2, goal: Vector2) -> Array:
 	if start == goal or not cells.has(goal):
 		return []
-	var steps = distances(cells, goal)
+	var steps = walk_distances(cells, goal)
 	if not steps.has(start):
 		return []
 	var path = []
 	var pos = start
 	while pos != goal:
-		for direction in DIRECTIONS:
+		# Straight steps first, so that a route only turns diagonal where that saves a step.
+		for direction in NEIGHBORS:
 			var next = pos + direction
-			if steps.get(next, -1) == steps[pos] - 1:
+			if steps.get(next, -1) == steps[pos] - 1 and can_step(cells, pos, next):
 				path.append(next)
 				pos = next
 				break
@@ -375,15 +469,19 @@ static func _valid(data: Dictionary, number: int, min_steps: int = MIN_STEPS, ma
 		if not cells.has(item.pos):
 			return false
 	for enemy in data.enemies:
-		if enemy.kind == Catalog.BOSS:
+		if enemy.gate:
 			continue
 		if not cells.has(enemy.pos) or distance(enemy.pos, data.entry) < 2 or distance(enemy.pos, data.exit) < 2:
 			return false
 	return (data.shop != null and cells.has(data.shop)) if number % 2 == 0 else data.shop == null
 
 
-static func visible(cells: Dictionary, origin: Vector2, target: Vector2) -> bool:
-	if distance(origin, target) > 6:
+static func sight_range(per: int) -> int:
+	return 4 + int(per / 5)
+
+
+static func visible(cells: Dictionary, origin: Vector2, target: Vector2, sight: int) -> bool:
+	if distance(origin, target) > sight:
 		return false
 	var dx = int(abs(target.x - origin.x))
 	var dy = -int(abs(target.y - origin.y))

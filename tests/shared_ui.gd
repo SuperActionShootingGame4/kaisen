@@ -1,0 +1,78 @@
+# Run with godot3 --path . -s tests/shared_ui.gd, then repeat with --touch.
+extends SceneTree
+
+var ui
+
+func _init():
+	call_deferred("run")
+
+
+func check_screen():
+	for i in range(4):
+		yield(self,"idle_frame")
+	yield(VisualServer,"frame_post_draw")
+	var screen = Rect2(Vector2.ZERO,ui.screen).grow(1)
+	assert(not ui.actions.empty())
+	for button in ui.actions:
+		var bounds = button.bounds
+		bounds.position += ui.rect_position
+		assert(screen.encloses(bounds))
+
+
+func click(intent):
+	for button in ui.actions:
+		if button.intent == intent:
+			ui.pointer = button.bounds.position + button.bounds.size / 2
+			ui._press()
+			return
+	assert(false)
+
+
+func run():
+	ui = load("res://main.tscn").instance()
+	root.add_child(ui)
+	yield(check_screen(),"completed")
+	click("solo_start")
+	yield(check_screen(),"completed")
+	assert(ui.view == Vector2(13,13))
+	assert(ui.board_view.rect_size == Vector2(572,572))
+	assert(ui.board.x >= 220)
+	click("step_0")
+	assert(ui.held_by_pointer and ui.held_step != Vector2.ZERO)
+	var release = InputEventMouseButton.new()
+	release.button_index = BUTTON_LEFT
+	ui._input(release)
+	assert(ui.held_step == Vector2.ZERO)
+	yield(check_screen(),"completed")
+	click("equipment")
+	assert(ui.equip_open)
+	yield(check_screen(),"completed")
+	var key = InputEventKey.new()
+	key.scancode = KEY_E
+	key.pressed = true
+	ui._input(key)
+	assert(not ui.equip_open)
+	key.scancode = KEY_RIGHT
+	ui._input(key)
+	assert(ui.held_step == Vector2.ZERO)
+	key.scancode = KEY_L
+	ui._input(key)
+	assert(ui.held_step == Vector2.RIGHT)
+	ui._input(release)
+	assert(ui.held_step == Vector2.RIGHT)
+	key.pressed = false
+	ui._input(key)
+	assert(ui.held_step == Vector2.ZERO)
+	key.scancode = KEY_N
+	key.pressed = true
+	ui._input(key)
+	assert(ui.held_step == Vector2(1, 1))
+	key.pressed = false
+	ui._input(key)
+	assert(ui.held_step == Vector2.ZERO)
+	ui.state.finished = true
+	ui.state.winner = 0
+	ui._sync_board()
+	yield(check_screen(),"completed")
+	print("Shared layout and controls OK, touch=",ui.touch)
+	quit()

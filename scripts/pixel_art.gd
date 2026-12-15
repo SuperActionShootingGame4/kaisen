@@ -6,135 +6,9 @@ extends Reference
 
 const OUTLINE = "#160f1f"
 
-const ENEMIES = {
-	"drone": {"mirror": true, "rows": [
-		".......",
-		"kkkk...",
-		".kk....",
-		"..k..kk",
-		"..kkkmm",
-		"...kmll",
-		"..kmlkk",
-		"..kmkrw",
-		"..kmkrr",
-		"..kmlkk",
-		"...kmmm",
-		"....kkm",
-		".....k.",
-		"......."],
-		"palette": {"m": "#56657a", "l": "#a9bed2", "r": "#ff4d6d", "w": "#ffd0d8"},
-		"attack": {"r": "#fff3a0", "w": "#ffffff", "l": "#ffd6dc"}},
-	"spider": {"mirror": true, "rows": [
-		".......",
-		".k.....",
-		"..k....",
-		"k..k.kk",
-		".kkkkoo",
-		"...kdoy",
-		"kkkdooo",
-		"...kdro",
-		"kkkdooo",
-		"...kddo",
-		".kkkkdd",
-		"k..k.kk",
-		"..k....",
-		".k....."],
-		"palette": {"o": "#e08a3c", "d": "#8a4a1e", "y": "#ffd9a0", "r": "#ff4d6d"},
-		"attack": {"r": "#fff3a0", "o": "#ffb066"}},
-	"sentry": {"mirror": true, "rows": [
-		".......",
-		"....kkk",
-		"...kbbb",
-		"...kyyy",
-		"...kaaa",
-		".kkkkkk",
-		"kbbkbbb",
-		"kbakbab",
-		"kaakaaa",
-		"kmk.kaa",
-		".k..kak",
-		"....kmk",
-		"...kkkk",
-		"......."],
-		"palette": {"b": "#e05a70", "a": "#8f2f47", "y": "#ffc978", "m": "#7d8ba0"},
-		"attack": {"y": "#ffffff", "b": "#ff8a9c"}},
-	"turret": {"mirror": true, "rows": [
-		".......",
-		".....kk",
-		".....kg",
-		".....kg",
-		"...kkkg",
-		"..kmmmm",
-		".kmllkk",
-		".kmlkrr",
-		".kmlkrw",
-		".kmmmkk",
-		"kkkkkkk",
-		"kdmdmdm",
-		"kkkkkkk",
-		"......."],
-		"palette": {"g": "#9aa6b6", "m": "#56657a", "l": "#a9bed2", "d": "#2a3444", "r": "#ff4d6d", "w": "#ffd0d8"},
-		"attack": {"r": "#fff3a0", "w": "#ffffff", "g": "#ffd6dc"}},
-	"thief": {"mirror": true, "rows": [
-		".......",
-		"....kkk",
-		"...kggg",
-		"..kgggg",
-		"..kgkkk",
-		"..kgkyy",
-		"..kgkkk",
-		"...kggg",
-		"..kkddd",
-		".kddddd",
-		".kdkddd",
-		".kk.kdd",
-		"....kkk",
-		"......."],
-		"palette": {"g": "#4fae6a", "d": "#2f6b45", "y": "#ffe066"},
-		"attack": {"y": "#ffffff", "g": "#7fdc96"}},
-	"heavy": {"mirror": true, "rows": [
-		"...kkkk",
-		"..kpppp",
-		".kppkkk",
-		".kpkrrr",
-		".kppkkk",
-		"kkkkkkk",
-		"kqqkppp",
-		"kqqkpqp",
-		"kqqkppp",
-		"kmmkqqq",
-		".kk.kpk",
-		"...kqqk",
-		"..kkkkk",
-		"......."],
-		"palette": {"p": "#7a4fb0", "q": "#4a2d73", "r": "#ff4d6d", "m": "#9aa6b6"},
-		"attack": {"r": "#fff3a0", "p": "#a77ae0"}},
-	"boss": {"mirror": true, "rows": [
-		".........kk",
-		"........kyy",
-		"..kk...kkyy",
-		"..kykkkkrrr",
-		"..kyyrrrrrr",
-		"...kkrrrrrr",
-		"....krkkkkk",
-		"....krkwwkk",
-		"....krkkkkk",
-		".kkkkrrrrrr",
-		"krrrkkrkrkr",
-		"krrrrkkkkkk",
-		"kryrrkddddd",
-		"krrrrkddkcc",
-		".kkkkkdkcww",
-		".kmmkkdkcww",
-		".kmmkkddkcc",
-		"kmkmkkddddd",
-		"kk.kkkrrkkk",
-		"....krrrk..",
-		"...kdddddk.",
-		"...kkkkkkk."],
-		"palette": {"r": "#b3263f", "d": "#5c1730", "y": "#ffc978", "m": "#9aa6b6", "w": "#ffffff", "c": "#60e8d6"},
-		"attack": {"r": "#e8505f", "c": "#fff3a0", "y": "#ffffff"}}
-}
+const EnemyArt = preload("res://scripts/enemy_art.gd")
+const EnemyModel = preload("res://scripts/enemy_model.gd")
+const EnemySprites = preload("res://scripts/enemy_sprites.gd")
 
 const LIGHT_ARMOR = [
 	"......",
@@ -165,6 +39,9 @@ const HEAVY_ARMOR = [
 	"......"]
 
 const ICONS = {
+	"snare": {"mirror":true, "rows":["......","k.....","kwk...","kadk..","kaa.k.","kadkwk",".kakaa","..kadd","...kkk","..kwww",".kaadd","..kkkk"],"palette":{"w":"#fff5d5","a":"#ed9149","d":"#903636"}},
+	"mine": {"mirror":true, "rows":["......","..k...",".kwk..","..k.kk","...krw","..kddd",".kdddd","kdaada","kddddd",".kkkkk","......","......"],"palette":{"w":"#ffebb2","a":"#ff7734","d":"#7e3965","r":"#ff2020"}},
+	"seeker": {"mirror":true, "rows":["..k...",".kwk..","..k.kk","..kkww",".kadrr","kdarww","kdarrw",".kdaaa","kakddd","kk.kkk","..kaak",".kk..k"],"palette":{"w":"#ffffff","a":"#ff7734","d":"#965aa8","r":"#f31a45"}},
 	"in": {"rows": [
 		"....kkkkkkk.",
 		"...kwwwwwwsk",
@@ -179,14 +56,14 @@ const ICONS = {
 		"..kwwwwwwwhk",
 		".kssssssssdk"],
 		"palette": {"w": "#e2f6ff", "h": "#91bee4", "s": "#5681aa", "d": "#223550"}},
-	"down": {"rows": [
-		"........kkk.",
-		".kkkk..kwwhk",
-		".khhk..khhdk",
+	"up": {"rows": [
+		"..ww....kkk.",
+		".whhw..kwwhk",
+		"whhhhw.khhdk",
 		".khhk..kdddk",
-		"whhhhwkkkhdk",
-		".whhwkwwwhdk",
-		"..wwkddddddk",
+		".khhk.kkkhdk",
+		".kkkkkwwwhdk",
+		"....kddddddk",
 		"...kwwwwhddk",
 		"...khhhddddk",
 		"kkkkdddddddk",
@@ -412,20 +289,36 @@ const ICONS = {
 		"..kppp",
 		"...kkk"],
 		"palette": {"p": "#a77ae0", "q": "#ff6ad5", "w": "#ffffff"}},
+	# A runaway lift: a platform with hazard stripes that shoots up to the next floor.
 	"pit": {"mirror": true, "rows": [
+		".....k",
+		"....kr",
+		"...krr",
+		"..krrr",
+		".krrrr",
+		"..kkkr",
+		"....kr",
+		"kkkkkk",
+		"kggggg",
+		"kyykky",
+		"kkyykk",
+		"kkkkkk"],
+		"palette": {"r": "#ff8a4c", "g": "#a9b6c4", "y": "#ffd23f"}},
+	# A hole: a dark pit with a cracked rim, dropping to the floor below.
+	"hole": {"mirror": true, "rows": [
 		"......",
-		"..eeee",
-		".eeddd",
-		"eedddd",
-		"edkkkk",
-		"edkkkk",
-		"edkkkk",
-		"edkkkk",
-		"eekkkk",
-		".eekkk",
-		"..eeee",
+		"....gg",
+		"..ggss",
+		".gsskk",
+		".gskkk",
+		"gskkkk",
+		"gskkkk",
+		".gskkk",
+		".gsskk",
+		"..ggss",
+		"....gg",
 		"......"],
-		"palette": {"e": "#b08a5c", "d": "#5a4630"}}
+		"palette": {"g": "#a9b6c4", "s": "#4a4f63"}}
 }
 
 
@@ -462,9 +355,42 @@ static func build(spec: Dictionary, overrides: Dictionary = {}, flash: bool = fa
 
 
 # Enemy frames: [idle, attack, damage flash].
-static func enemy_frames(kind: String) -> Array:
-	var spec = ENEMIES[kind]
+static func enemy_frames(kind: int) -> Array:
+	var spec = EnemyArt.spec(kind)
 	return [build(spec), build(spec, spec.get("attack", {})), build(spec, {}, true)]
+
+
+# Enemy frames for each of the eight facings: {Vector2 direction: [idle, attack, damage flash]}.
+# Enemies with a rendered design use its front, back, right, front right and back right views (they
+# face screen right; the left-hand views are their mirrors). Others use the single procedural sprite.
+static func enemy_views(kind: int) -> Dictionary:
+	if not EnemySprites.SPRITES.has(kind):
+		var frames = enemy_frames(kind)
+		var same = {}
+		for facing in [Vector2.DOWN, Vector2.UP, Vector2.RIGHT, Vector2.LEFT,
+				Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1), Vector2(-1, 1)]:
+			same[facing] = frames
+		return same
+	var sprite = EnemySprites.SPRITES[kind]
+	var attack = {}
+	for key in ["e", "g", "w"]:
+		if sprite.palette.has(key):
+			attack[key] = "#" + Color(sprite.palette[key]).lightened(0.45).to_html(false)
+	var views = sprite.views
+	var rows_by_facing = {
+		Vector2.DOWN: views[EnemyModel.VIEW_ORDER.find("front")],
+		Vector2.UP: views[EnemyModel.VIEW_ORDER.find("back")],
+		Vector2.RIGHT: views[EnemyModel.VIEW_ORDER.find("right")],
+		Vector2.LEFT: EnemyModel.mirror(views[EnemyModel.VIEW_ORDER.find("right")]),
+		Vector2(1, 1): views[EnemyModel.VIEW_ORDER.find("front_right")],
+		Vector2(1, -1): views[EnemyModel.VIEW_ORDER.find("back_right")],
+		Vector2(-1, -1): EnemyModel.mirror(views[EnemyModel.VIEW_ORDER.find("back_right")]),
+		Vector2(-1, 1): EnemyModel.mirror(views[EnemyModel.VIEW_ORDER.find("front_right")])}
+	var result = {}
+	for facing in rows_by_facing:
+		var spec = {"rows": rows_by_facing[facing], "palette": sprite.palette}
+		result[facing] = [build(spec), build(spec, attack), build(spec, {}, true)]
+	return result
 
 
 static func icon(id: String) -> ImageTexture:

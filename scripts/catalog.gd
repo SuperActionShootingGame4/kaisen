@@ -4,10 +4,10 @@ extends Reference
 
 # Stable IDs shared by lobby selections and match snapshots.
 const CHARACTERS = [
-	["スカウト", "p1_scout"],
-	["ガード", "p2_guard"],
+	["ネットランナー", "netrunner"],
+	["警備員", "security"],
 	["メカニック", "p3_mechanic"],
-	["ランナー", "p4_runner"],
+	["コンカフェ嬢", "concafe"],
 	["女子高生", "schoolgirl"],
 	["忍者", "ninja"],
 	["オタク", "otaku"],
@@ -24,15 +24,7 @@ const CHARACTERS = [
 
 const BAG_LIMIT = 6
 const BASE_HP = 10
-# Enemies gain one point of a stat every this many floors, without an upper limit.
-const FLOORS_PER_HP = 4
-const FLOORS_PER_POWER = 30
-const FLOORS_PER_DEF = 100
-const FLOORS_PER_XP = 4
-# The boss guards the gate on the last floor, so the match depth sets its strength.
-const BOSS = "boss"
-const BOSS_FLOORS_PER_HP = 2
-const BOSS_FLOORS_PER_POWER = 25
+const Book = preload("res://scripts/bestiary.gd")
 # Player growth: defeating enemies grants XP, and each level raises max HP and sometimes attack.
 const MAX_LEVEL = 50
 const XP_STEP = 5
@@ -42,6 +34,38 @@ const LEVELS_PER_ATK = 3
 const PACK_HEAL = 4
 const START_WEAPON = "knife"
 const START_ARMOR = "suit"
+
+# Skill points: every player starts full and regains one every SP_INTERVAL turns.
+const MAX_SP = 10
+const SP_INTERVAL = 2
+# Each player is given one of these at random when the match begins, and uses it with X.
+# A skill that would do nothing, for want of a target or of room, costs no SP.
+const SKILL_IDS = ["whirl", "aid", "dash", "snipe", "scan", "guard", "hack"]
+const SKILLS = {
+	"whirl": {"name": "回転斬り", "sp": 6, "attack": true,
+		"desc": "周囲8マスの相手すべてに通常攻撃"},
+	"aid": {"name": "応急処置", "sp": 6, "attack": false,
+		"desc": "最大HPの30%（最低3）を回復"},
+	"dash": {"name": "ダッシュ", "sp": 3, "attack": false,
+		"desc": "向いている方向へ最大3マス進む"},
+	"snipe": {"name": "狙撃", "sp": 5, "attack": true,
+		"desc": "向いている方向の6マス先まで攻撃"},
+	"scan": {"name": "罠探知", "sp": 3, "attack": false,
+		"desc": "周囲5マスの隠れた罠を見つける"},
+	"guard": {"name": "鉄壁", "sp": 4, "attack": false,
+		"desc": "3ターンのあいだ被ダメージ半減"},
+	"hack": {"name": "ハック", "sp": 4, "attack": true,
+		"desc": "正面の機械・電脳の敵にハック攻撃"}}
+const SNIPE_RANGE = 6
+const DASH_STEPS = 3
+const SCAN_RADIUS = 5
+const GUARD_TURNS = 3
+const AID_PERCENT = 30
+# Hacking is the hack skill's attack: it succeeds at HACK_BASE + INT percent and adds INT / HACK_DIVISOR damage.
+const HACK_BASE = 50
+const HACK_DIVISOR = 5
+# The encrypted guardian (No.189) stays invincible until hacked twice, or struck this many times.
+const GUARDIAN_HITS = 8
 
 const WEAPONS = ["knife", "baton", "spear", "pistol", "hfblade", "plasma", "railgun", "hammer"]
 const ARMORS = ["suit", "jacket", "exo", "camo", "riot", "plate", "nano", "ghost"]
@@ -81,38 +105,48 @@ const GEAR = {
 		"desc": "迷彩付きの防護服。被ダメージ-1、隠密。"}
 }
 
-# move: steps per turn (0 = stationary). range: straight-line attack reach.
-const ENEMIES = {
-	"drone": {"name": "監視ドローン", "xp": 2, "hp": 2, "power": 1, "def": 0, "move": 1, "range": 1, "slow": false,
-		"steal": 0, "gold": 0, "gear": 0, "desc": "近づいて体当たりする基本の敵。"},
-	"spider": {"name": "クモ型機", "xp": 3, "hp": 2, "power": 1, "def": 0, "move": 2, "range": 1, "slow": false,
-		"steal": 0, "gold": 0, "gear": 0, "desc": "1ターンに2マス動く素早い敵。"},
-	"sentry": {"name": "警備機", "xp": 5, "hp": 4, "power": 2, "def": 0, "move": 1, "range": 1, "slow": false,
-		"steal": 0, "gold": 3, "gear": 25, "desc": "短い通路を守る主力機。"},
-	"turret": {"name": "自動砲台", "xp": 4, "hp": 3, "power": 1, "def": 1, "move": 0, "range": 4, "slow": false,
-		"steal": 0, "gold": 2, "gear": 20, "desc": "動かずに直線4マスを撃つ。"},
-	"thief": {"name": "回収ボット", "xp": 4, "hp": 3, "power": 1, "def": 0, "move": 1, "range": 1, "slow": false,
-		"steal": 3, "gold": 2, "gear": 0, "desc": "攻撃と同時にGを盗む。倒すと取り返せる。"},
-	"heavy": {"name": "重装機", "xp": 12, "hp": 8, "power": 3, "def": 1, "move": 1, "range": 1, "slow": true,
-		"steal": 0, "gold": 5, "gear": 100, "desc": "2ターンに1回だけ動く大型機。"},
-	"boss": {"name": "門番ガーディアン", "xp": 20, "hp": 14, "power": 3, "def": 1, "move": 0, "range": 5, "slow": false,
-		"steal": 0, "gold": 10, "gear": 100, "desc": "ゲートをふさぐボス。動かずに直線5マスを撃つ。倒すと道が開く。"}
-}
-
 # Traps stay hidden until somebody steps on them. floor: first floor where the trap can appear.
 const TRAP_SHOCK = "shock"
 const TRAP_NET = "net"
 const TRAP_WARP = "warp"
 const TRAP_PIT = "pit"
+const TRAP_HOLE = "hole"
 const NET_TURNS = 2
 const PIT_DAMAGE = 2
+const HOLE_DAMAGE = 2
 const FLOORS_PER_SHOCK = 20
 const TRAPS = {
-	"shock": {"name": "電撃床", "floor": 2, "desc": "踏むと感電する。深い階ほど痛い。防御力は効かない。"},
+	"snare":{"name":"トラバサミ","floor":256,"desc":"1ダメージと1ターン拘束。"},
+	"mine":{"name":"地雷","floor":256,"desc":"8ダメージ。"},
+	"seeker":{"name":"追尾地雷","floor":256,"desc":"近づくと追尾し8ダメージ。"},
+	"shock": {"name": "電撃床", "floor": 2, "desc": "踏むと感電する。上の階ほど痛い。防御力は効かない。"},
 	"net": {"name": "拘束ネット", "floor": 4, "desc": "踏むと2ターン移動できない。攻撃や道具は使える。"},
 	"warp": {"name": "転送装置", "floor": 6, "desc": "踏むと同じ階の別の場所へ飛ばされる。"},
-	"pit": {"name": "落とし穴", "floor": 11, "desc": "踏むと2ダメージを受けて次の階に落ちる。"}
+	"pit": {"name": "暴走リフト", "floor": 11, "desc": "踏むと床ごと突き上げられ、2ダメージを受けて次の階へ上がる。"},
+	"hole": {"name": "落とし穴", "floor": 3, "desc": "踏むと下の階へ落ち、2ダメージを受ける。"}
 }
+
+
+# Unlisted gear weighs one unit and has no strength requirement.
+const WEIGHTS = {"baton": 2, "spear": 2, "hfblade": 2, "plasma": 3, "railgun": 4,
+	"hammer": 5, "jacket": 2, "exo": 3, "riot": 3, "plate": 5}
+const REQUIRED_STR = {"hammer": 15, "plate": 15, "railgun": 13, "riot": 12}
+
+
+static func weight(id: String) -> int:
+	return WEIGHTS.get(id, 1)
+
+
+static func required_str(id: String) -> int:
+	return REQUIRED_STR.get(id, 0)
+
+
+static func pack_price(will: int) -> int:
+	return int(max(4, 9 - int(will / 10)))
+
+
+static func sell_price(id: String, will: int) -> int:
+	return gear(id).tier * 2 + int(will / 10)
 
 
 static func gear(id: String) -> Dictionary:
@@ -139,16 +173,23 @@ static func level_atk(level: int) -> int:
 static func reaches(cells: Dictionary, from: Vector2, to: Vector2, reach: int) -> bool:
 	if from == to:
 		return true
-	if from.x != to.x and from.y != to.y:
+	var dx = int(abs(to.x - from.x))
+	var dy = int(abs(to.y - from.y))
+	# Straight lines and true diagonals only; a diagonal step counts as one tile of reach.
+	if dx != 0 and dy != 0 and dx != dy:
 		return false
-	if int(abs(to.x - from.x) + abs(to.y - from.y)) > reach:
+	if max(dx, dy) > reach:
 		return false
 	var step = Vector2(sign(to.x - from.x), sign(to.y - from.y))
-	var pos = from + step
+	var pos = from
 	while pos != to:
-		if not cells.get(pos, false):
+		var next = pos + step
+		# A diagonal line is blocked where it would pass a wall corner, as for walking.
+		if step.x != 0 and step.y != 0 and not (cells.get(Vector2(next.x, pos.y), false) and cells.get(Vector2(pos.x, next.y), false)):
 			return false
-		pos += step
+		if next != to and not cells.get(next, false):
+			return false
+		pos = next
 	return true
 
 
@@ -182,18 +223,17 @@ static func shock_damage(number: int) -> int:
 	return 2 + int(number / FLOORS_PER_SHOCK)
 
 
-static func score(id: String) -> int:
+static func score(id: String, melee_bonus: int = 0) -> int:
 	var item = gear(id)
 	if item.slot == "weapon":
-		return item.atk * 3 + item.range - 1
+		return (item.atk + (0 if item.fx == "shot" else melee_bonus)) * 3 + item.range - 1
 	return item.def * 3 + item.hp + (2 if item.stealth else 0)
 
 
-static func enemy(kind: String, number: int, id: int, pos: Vector2) -> Dictionary:
-	var base = ENEMIES[kind]
-	var boss = kind == BOSS
-	var hp = base.hp + int(number / (BOSS_FLOORS_PER_HP if boss else FLOORS_PER_HP))
-	return {"id": id, "pos": pos, "kind": kind, "hp": hp, "max_hp": hp,
-		"power": base.power + int(number / (BOSS_FLOORS_PER_POWER if boss else FLOORS_PER_POWER)),
-		"def": base.def + int(number / FLOORS_PER_DEF), "xp": base.xp + int(number / FLOORS_PER_XP),
-		"facing": Vector2.DOWN, "motion": 0, "from": pos, "strike": pos, "hurt": 0, "stolen": 0}
+static func enemy(kind: int, number: int, id: int, pos: Vector2) -> Dictionary:
+	var base = Book.info(kind)
+	return {"id":id, "floor_no":number, "pos":pos, "kind":kind, "hp":base.hp, "max_hp":base.hp,
+		"power":base.power, "def":base.def, "agi":base.agi, "xp":base.xp, "gate":false,
+		"facing":Vector2.DOWN, "motion":0, "from":pos, "strike":pos, "hurt":0, "stolen":0,
+		"age":0,"owner":-1,"revives":0,"charge":0,"buff":0,"alert":0,"hits":0,"attacks":0,
+		"hidden":kind in [23,32,36,47,59,88,111,115,135,147,190,230],"revealed":{}}
