@@ -61,6 +61,10 @@ const WALK_MOTION_SECONDS = 0.28
 # A step key or D-pad button held at least this long keeps walking, one step each turn.
 const HOLD_REPEAT_MS = 300
 const SP_COLOR = Color("#b48cff")
+# The status chart's spokes, clockwise from the top, and the value that fills a spoke.
+const STAT_CHART = [["str", "STR"], ["dex", "DEX"], ["agi", "AGI"], ["con", "CON"],
+	["wil", "WIL"], ["luck", "LUK"], ["int", "INT"], ["per", "PER"]]
+const STAT_CHART_FULL = 30.0
 # Ghosts are drawn pale blue and see-through.
 const GHOST_TINT = Color(1.4, 1.7, 2.0, 0.6)
 # The chosen character on the selection screen turns on the spot: front, front left, left, and on round.
@@ -850,29 +854,31 @@ func _draw_status(area: Rect2) -> void:
 	_label(Vector2(right - _font(15, true).get_string_size(sp_text).x, y + 127), sp_text, 15, SP_COLOR, true)
 	draw_rect(Rect2(x, y + 152, area.size.x, 3), LINE)
 	draw_rect(Rect2(x, y + 152, round(area.size.x * state.sp / state.max_sp), 3), SP_COLOR)
-	for part in [["gold", 0, 160, "%d" % state.gold], ["pack", 100, 160, "×%d" % state.packs],
-			[state.weapon, 0, 188, "攻%d 射%d" % [state.atk, state.range]],
-			[state.armor, 100, 188, "防%d%s" % [state.def, " 隠密" if state.stealth else ""]]]:
-		var at = Vector2(x + part[1], y + part[2])
-		draw_texture_rect(icons[part[0]], Rect2(at, Vector2(24, 24)), false)
-		_label(at + Vector2(29, 18), part[3], 16)
+	# Belongings and gear in a column on the left, the eight stats as a chart on the right.
+	for part in [["gold", 160, "%d" % state.gold], ["pack", 185, "×%d" % state.packs],
+			[state.weapon, 210, "攻%d 射%d" % [state.atk, state.range]],
+			[state.armor, 235, "防%d%s" % [state.def, " 隠密" if state.stealth else ""]]]:
+		var at = Vector2(x, y + part[1])
+		draw_texture_rect(icons[part[0]], Rect2(at, Vector2(22, 22)), false)
+		_label(at + Vector2(26, 17), part[2], 15)
+	_draw_stat_chart(Vector2(right - 52, y + 212))
 	if not target_info.empty() and not equip_open:
-		var lines = _paragraph(Vector2(x, y + 236), target_info[0], area.size.x, 16, target_info[2], 4)
-		_paragraph(Vector2(x, y + 242 + lines * 21), target_info[1], area.size.x, 15, MUTED, 4)
+		var lines = _paragraph(Vector2(x, y + 278), target_info[0], area.size.x, 16, target_info[2], 3)
+		_paragraph(Vector2(x, y + 284 + lines * 21), target_info[1], area.size.x, 15, MUTED, 3)
 		_draw_dpad(area)
 		return
 	var note = _floor_hint() if state.note.empty() else state.note
 	if state.hurt > 0:
 		note = "被ダメージ %d  %s" % [state.hurt, state.note]
-	_paragraph(Vector2(x, y + 236), note, area.size.x, 15, RED if state.hurt > 0 else MUTED, 2)
-	draw_line(Vector2(x, y + 268), Vector2(right, y + 268), LINE)
+	_paragraph(Vector2(x, y + 278), note, area.size.x, 14, RED if state.hurt > 0 else MUTED, 1)
+	draw_line(Vector2(x, y + 286), Vector2(right, y + 286), LINE)
 	if state.order.size() > FULL_ROWS:
 		var column = floor(area.size.x / 2)
 		for i in range(state.order.size()):
 			var slot = state.order[i]
 			var player = state.players[slot]
 			var color = PLAYER_COLORS[slot] if player.alive else MUTED
-			var at = Vector2(x + int(i / 8) * column, y + 285 + (i % 8) * 13)
+			var at = Vector2(x + int(i / 8) * column, y + 299 + (i % 8) * 11)
 			_label(at, "P%d" % (slot + 1), 11, color, true)
 			_label(at + Vector2(26, 0), "%dF" % player.floor if player.alive else "脱落", 11, color if player.alive else RED, true)
 			if player.alive:
@@ -881,7 +887,7 @@ func _draw_status(area: Rect2) -> void:
 		var slot = state.order[i]
 		var player = state.players[slot]
 		var color = PLAYER_COLORS[slot] if player.alive else MUTED
-		var row = y + 290 + i * 27
+		var row = y + 306 + i * 22
 		_draw_player_sprite(self, slot, Vector2(x, row - 13), 1)
 		_label(Vector2(x + 19, row), "P%d" % (slot + 1), 15, color, true)
 		_label(Vector2(x + 42, row), _fit_text(_standings_name(slot), 12, 70), 12, color)
@@ -892,6 +898,34 @@ func _draw_status(area: Rect2) -> void:
 	draw_line(Vector2(x, y + 388), Vector2(right, y + 388), LINE)
 	if not equip_open:
 		_draw_dpad(area)
+
+
+# The eight stats as a radar chart: each spoke reaches its edge at STAT_CHART_FULL, the level-up cap.
+func _draw_stat_chart(center: Vector2) -> void:
+	var radius = 30.0
+	var points = PoolVector2Array()
+	# Plain arrays: a PoolVector2Array inside an Array is copied on every read.
+	var rings = [[], [], []]
+	for i in range(STAT_CHART.size()):
+		var key = STAT_CHART[i][0]
+		var spoke = Vector2(0, -1).rotated(TAU * i / STAT_CHART.size())
+		for ring in range(rings.size()):
+			rings[ring].append(center + spoke * radius * (ring + 1) / rings.size())
+		draw_line(center, center + spoke * radius, LINE)
+		var share = clamp(float(state[key]) / STAT_CHART_FULL, 0.06, 1.0)
+		points.append(center + spoke * radius * share)
+		var title = STAT_CHART[i][1]
+		var size = _font(10, true).get_string_size(title)
+		var at = center + spoke * (radius + 9) + Vector2(-size.x / 2, 4)
+		_label(at.round(), title, 10, GOLD if state[key] >= STAT_CHART_FULL else MUTED, true)
+	for ring in rings:
+		ring.append(ring[0])
+		draw_polyline(PoolVector2Array(ring), LINE)
+	var fill = CYAN
+	fill.a = 0.35
+	draw_colored_polygon(points, fill)
+	points.append(points[0])
+	draw_polyline(points, CYAN, 1.5)
 
 
 func _draw_dpad(area: Rect2) -> void:
