@@ -330,6 +330,15 @@ func send_action(number: int, turn: int, action: Dictionary) -> void:
 		rpc_id(1, "_request_action", number, turn, _sequence, action)
 
 
+# Spends a stat point from a level-up; it takes no turn.
+func send_growth(number: int, key: String) -> void:
+	if mode == "solo" and match_game != null:
+		if match_game.grow(player_slot, number, key):
+			_publish_decisions()
+	elif mode == "online":
+		rpc_id(1, "_request_growth", number, key)
+
+
 func _begin_match(depth: int, cpu_slots: Array, cpu_level: int, turn_seconds: int) -> void:
 	_match_number += 1
 	var game = MatchGame.new()
@@ -552,6 +561,15 @@ master func _request_action(number, turn, sequence, action) -> void:
 		return
 	if typeof(number) == TYPE_INT and typeof(turn) == TYPE_INT and typeof(sequence) == TYPE_INT and typeof(action) == TYPE_DICTIONARY:
 		if match_game.submit(_peer_slots[peer_id], number, turn, sequence, action, OS.get_ticks_msec()):
+			_publish_decisions()
+
+
+master func _request_growth(number, key) -> void:
+	var peer_id = get_tree().get_rpc_sender_id()
+	if not _server or match_game == null or not _peer_slots.has(peer_id):
+		return
+	if typeof(number) == TYPE_INT and typeof(key) == TYPE_STRING:
+		if match_game.grow(_peer_slots[peer_id], number, key):
 			_publish_decisions()
 
 

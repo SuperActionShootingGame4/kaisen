@@ -28,7 +28,10 @@ const Book = preload("res://scripts/bestiary.gd")
 # Player growth: defeating enemies grants XP, and each level raises max HP and sometimes attack.
 const MAX_LEVEL = 50
 const XP_STEP = 5
-const LEVEL_HP = 2
+# Each level-up raises the maximum HP by 2 + CON / HP_PER_CON and the maximum SP by
+# 1 + (INT + WIL) / SP_PER_MIND, from the stats at that moment.
+const HP_PER_CON = 4
+const SP_PER_MIND = 8
 const LEVELS_PER_ATK = 3
 # Healing packs restore this much HP, or a quarter of max HP if that is more.
 const PACK_HEAL = 4
@@ -40,7 +43,7 @@ const MAX_SP = 10
 const SP_INTERVAL = 2
 # Each player is given one of these at random when the match begins, and uses it with X.
 # A skill that would do nothing, for want of a target or of room, costs no SP.
-const SKILL_IDS = ["whirl", "aid", "dash", "snipe", "scan", "guard", "hack", "ghost", "bomb"]
+const SKILL_IDS = ["whirl", "aid", "dash", "snipe", "scan", "guard", "hack", "ghost", "bomb", "mine"]
 const SKILLS = {
 	"whirl": {"name": "回転斬り", "sp": 6, "attack": true,
 		"desc": "周囲8マスの相手すべてに通常攻撃"},
@@ -60,7 +63,9 @@ const SKILLS = {
 	"ghost": {"name": "ゴースト化", "sp": 0, "attack": false, "passive": true,
 		"desc": "脱落すると幽霊になり50ターン行動できる"},
 	"bomb": {"name": "自爆", "sp": 0, "attack": false, "passive": true,
-		"desc": "脱落すると半径5マスのプレイヤーに999ダメージ"}}
+		"desc": "脱落すると半径5マスのプレイヤーに999ダメージ"},
+	"mine": {"name": "地雷設置", "sp": 4, "attack": false,
+		"desc": "向いている隣のマスに自分にだけ見える地雷を置く"}}
 # The bomb skill's blast reaches players within BLAST_RADIUS steps (across plus down) whom no wall hides.
 const BLAST_RADIUS = 5
 const BLAST_DAMAGE = 999
@@ -69,14 +74,20 @@ const GHOST_TURNS = 50
 const GHOST_HP = 666
 const GHOST_STAT = 255
 const STAT_KEYS = ["str", "int", "con", "wil", "agi", "dex", "luck", "per"]
+# Every player starts with BONUS_POINTS spread at random over the eight stats, and each level-up gives
+# LEVEL_POINTS to a stat the player picks (at random when the turn runs out first).
+const BONUS_POINTS = 10
+const LEVEL_POINTS = 1
 const SNIPE_RANGE = 6
 const DASH_STEPS = 3
 const SCAN_RADIUS = 5
 const GUARD_TURNS = 3
 const AID_PERCENT = 30
-# Hacking is the hack skill's attack: it succeeds at HACK_BASE + INT percent and adds INT / HACK_DIVISOR damage.
+# Hacking is the hack skill's attack: it succeeds at HACK_BASE + INT × HACK_PER_INT percent and adds
+# 1 + INT / HACK_DIVISOR damage.
 const HACK_BASE = 50
-const HACK_DIVISOR = 5
+const HACK_PER_INT = 5
+const HACK_DIVISOR = 2
 # The encrypted guardian (No.189) stays invincible until hacked twice, or struck this many times.
 const GUARDIAN_HITS = 8
 
@@ -130,7 +141,7 @@ const HOLE_DAMAGE = 2
 const FLOORS_PER_SHOCK = 20
 const TRAPS = {
 	"snare":{"name":"トラバサミ","floor":256,"desc":"1ダメージと1ターン拘束。"},
-	"mine":{"name":"地雷","floor":256,"desc":"8ダメージ。"},
+	"mine":{"name":"地雷","floor":8,"desc":"踏むと爆発し、HPが1/4（切り捨て）になる。"},
 	"seeker":{"name":"追尾地雷","floor":256,"desc":"近づくと追尾し8ダメージ。"},
 	"shock": {"name": "電撃床", "floor": 2, "desc": "踏むと感電する。上の階ほど痛い。防御力は効かない。"},
 	"net": {"name": "拘束ネット", "floor": 4, "desc": "踏むと2ターン移動できない。攻撃や道具は使える。"},
@@ -143,7 +154,7 @@ const TRAPS = {
 # Unlisted gear weighs one unit and has no strength requirement.
 const WEIGHTS = {"baton": 2, "spear": 2, "hfblade": 2, "plasma": 3, "railgun": 4,
 	"hammer": 5, "jacket": 2, "exo": 3, "riot": 3, "plate": 5}
-const REQUIRED_STR = {"hammer": 15, "plate": 15, "railgun": 13, "riot": 12}
+const REQUIRED_STR = {"hammer": 6, "plate": 6, "railgun": 5, "riot": 4}
 
 
 static func weight(id: String) -> int:
@@ -155,11 +166,74 @@ static func required_str(id: String) -> int:
 
 
 static func pack_price(will: int) -> int:
-	return int(max(4, 9 - int(will / 10)))
+	return int(max(4, 8 - int(will / 4)))
 
 
 static func sell_price(id: String, will: int) -> int:
-	return gear(id).tier * 2 + int(will / 10)
+	return gear(id).tier * 2 + int(will / 4)
+
+
+# Every stat starts at 1 and grows a point at a time. These turn stats into rolls out of 200 (half a
+# percent each, as match.gd's _roll) and into the other numbers they drive.
+static func dodge_roll(agi: int) -> int:
+	return agi * 5
+
+
+static func luck_roll(luck: int) -> int:
+	return luck * 10
+
+
+static func notice_roll(per: int) -> int:
+	return per * 10
+
+
+# STR against pushes; CON against binding and confusion.
+static func resist_roll(value: int) -> int:
+	return value * 10
+
+
+static func fear_roll(will: int) -> int:
+	return 20 + will * 10
+
+
+static func disarm_roll(dex: int) -> int:
+	return 60 + dex * 10
+
+
+static func craft_roll(intellect: int) -> int:
+	return 20 + intellect * 10
+
+
+static func critical_roll(dex: int, will: int) -> int:
+	return 10 + (dex + will) * 5
+
+
+static func accuracy(dex: int) -> int:
+	return int(min(100, 80 + dex * 2))
+
+
+static func melee_bonus(strength: int) -> int:
+	return int(strength / 4)
+
+
+static func capacity(strength: int) -> int:
+	return 14 + strength
+
+
+static func hp_bonus(con: int) -> int:
+	return int(con / 2)
+
+
+static func regen(con: int) -> int:
+	return 1 + int(con / 5)
+
+
+static func hack_chance(intellect: int) -> int:
+	return HACK_BASE + intellect * HACK_PER_INT
+
+
+static func hack_bonus(intellect: int) -> int:
+	return 1 + int(intellect / HACK_DIVISOR)
 
 
 static func gear(id: String) -> Dictionary:
@@ -171,8 +245,12 @@ static func xp_to_next(level: int) -> int:
 	return level * XP_STEP if level < MAX_LEVEL else 0
 
 
-static func level_hp(level: int) -> int:
-	return (level - 1) * LEVEL_HP
+static func level_hp_gain(con: int) -> int:
+	return 2 + int(con / HP_PER_CON)
+
+
+static func level_sp_gain(intellect: int, will: int) -> int:
+	return 1 + int((intellect + will) / SP_PER_MIND)
 
 
 static func pack_heal(max_hp: int) -> int:

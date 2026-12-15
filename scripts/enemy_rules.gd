@@ -4,7 +4,8 @@ const Book = preload("res://scripts/bestiary.gd")
 const C = preload("res://scripts/catalog.gd")
 const D = preload("res://scripts/dungeon.gd")
 const MAX_LIVING = 24
-const BASE = {"str":10,"dex":20,"agi":15,"int":10,"con":10,"wil":10,"luck":30,"per":10}
+# Every stat starts at 1 before the bonus points; the reset status returns a player to these.
+const BASE = {"str":1,"dex":1,"agi":1,"int":1,"con":1,"wil":1,"luck":1,"per":1}
 var g
 var d
 var party = []
@@ -54,7 +55,7 @@ func chance(percent):
 
 
 func fear(p):
-	if g._roll(g._stat(p,"wil") * 4):
+	if g._roll(C.fear_roll(g._stat(p,"wil"))):
 		g._log(p,"WIL！恐怖に抵抗")
 		return false
 	p.fear_turn = g.turn + 1
@@ -63,7 +64,7 @@ func fear(p):
 
 
 func bind_player(p, turns):
-	if not g._roll(g._stat(p,"con")):
+	if not g._roll(C.resist_roll(g._stat(p,"con"))):
 		p.net = max(p.net,turns)
 		g._say(p,"拘束 %dターン" % turns)
 
@@ -119,7 +120,7 @@ func intercept(p, action):
 
 
 func push(p, direction, steps, resist = true, hazards = false):
-	if resist and g._roll(g._stat(p,"str") * 4):
+	if resist and g._roll(C.resist_roll(g._stat(p,"str"))):
 		g._log(p,"STR！押し戻しに抵抗")
 		return
 	for _i in range(steps):
@@ -203,7 +204,7 @@ func reveal(p, e):
 		if not e.has("checks"):
 			e.checks = {}
 		e.checks[p.id] = g.turn
-		if g._roll(g._stat(p,"per")):
+		if g._roll(C.notice_roll(g._stat(p,"per"))):
 			e.revealed[p.id] = true
 	return e.revealed.has(p.id)
 
@@ -327,7 +328,7 @@ func attack(p,e,hacking = false):
 	if k == 145 and shot:
 		wound(p,amount,info.skill)
 		return
-	if k == 241 and not chance(g._stat(p,"int")):
+	if k == 241 and not chance(C.hack_chance(g._stat(p,"int")) - C.HACK_BASE):
 		p.pos = g._landing(d,p.floor,p.id)
 		g._say(p,"転移させられた")
 		return
@@ -362,7 +363,7 @@ func attack(p,e,hacking = false):
 	if hacking and not hack:
 		hit.prefix += "ハック失敗  "
 	if hack:
-		amount += int(g._stat(p,"int")/C.HACK_DIVISOR)
+		amount += C.hack_bonus(g._stat(p,"int"))
 		hit.prefix += "ハック！"
 		e.hacks = e.get("hacks",0)+1
 		if k in [140,182]:
@@ -418,7 +419,7 @@ func strike(e,p,mult = 1.0, guaranteed = false):
 		g._log(p,"%sの攻撃がすり抜けた" % info.name)
 		return
 	var sure = guaranteed or k in [54,173,202,216,242,253] or (k == 179 and living(k).size()>=3)
-	if not sure and ((k == 3 and chance(35)) or g._roll(g._stat(p,"agi"))):
+	if not sure and ((k == 3 and chance(35)) or g._roll(C.dodge_roll(g._stat(p,"agi")))):
 		g._log(p,"%sの攻撃を回避" % info.name)
 		return
 	if k == 66 and p.gold >= 10:
@@ -522,7 +523,7 @@ func strike(e,p,mult = 1.0, guaranteed = false):
 			if k != 57 or critical:
 				p.rust += 2 if k == 168 else 1
 		62,107:
-			if k == 62 or not g._roll(g._stat(p,"con")):
+			if k == 62 or not g._roll(C.resist_roll(g._stat(p,"con"))):
 				effect(p,"confuse",2)
 		63:
 			if fear(p):

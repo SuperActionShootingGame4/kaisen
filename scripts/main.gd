@@ -64,7 +64,11 @@ const SP_COLOR = Color("#b48cff")
 # The status chart's spokes, clockwise from the top, and the value that fills a spoke.
 const STAT_CHART = [["str", "STR"], ["dex", "DEX"], ["agi", "AGI"], ["con", "CON"],
 	["wil", "WIL"], ["luck", "LUK"], ["int", "INT"], ["per", "PER"]]
-const STAT_CHART_FULL = 30.0
+const STAT_CHART_FULL = 10.0
+# The level-up pick: the direction of each STAT_CHART spoke, and the key that moves that way.
+const GROWTH_STEPS = [Vector2.UP, Vector2(1, -1), Vector2.RIGHT, Vector2(1, 1), Vector2.DOWN, Vector2(-1, 1),
+	Vector2.LEFT, Vector2(-1, -1)]
+const GROWTH_KEYS = ["K", "U", "L", "N", "J", "B", "H", "Y"]
 # Ghosts are drawn pale blue and see-through.
 const GHOST_TINT = Color(1.4, 1.7, 2.0, 0.6)
 # The chosen character on the selection screen turns on the spot: front, front left, left, and on round.
@@ -170,6 +174,8 @@ var canvas: CanvasItem = null
 var popup_layer: Control
 var camera = Vector2.ZERO
 var map_zoom = 1.0
+# The player's position on the map in pixels, following the walk, for the sight mask.
+var sight_focus = Vector2.ZERO
 var map_transform = Transform2D.IDENTITY
 var tilemap
 var overlay
@@ -743,6 +749,7 @@ func _draw_legend() -> void:
 	_legend_icon(Vector2(508, 714), "pack", "回復パック")
 	_legend_icon(Vector2(627, 714), "gold", "G（お金）")
 	_legend_icon(Vector2(746, 714), "hole", Catalog.TRAPS.hole.name)
+	_legend_icon(Vector2(865, 714), "mine", Catalog.TRAPS.mine.name)
 	var traps = ["shock","net","warp","pit"]
 	for i in range(traps.size()):
 		var kind = traps[i]
@@ -819,7 +826,10 @@ func _draw_game() -> void:
 		return
 	var left = board.x + view.x * CELL + 12
 	_draw_buttons(Rect2(left, board.y, screen.x - safe.y - left - 10, view.y * CELL))
-	if not candidates.empty():
+	if _choosing_growth():
+		for i in range(GROWTH_STEPS.size()):
+			actions.append({"bounds": _growth_cell(GROWTH_STEPS[i]), "intent": "grow_%d" % i})
+	elif not candidates.empty():
 		_register_candidates()
 	popup_layer.update()
 
@@ -900,9 +910,9 @@ func _draw_status(area: Rect2) -> void:
 		_draw_dpad(area)
 
 
-# The eight stats as a radar chart: each spoke reaches its edge at STAT_CHART_FULL, the level-up cap.
+# The eight stats as a radar chart: each spoke reaches its edge at STAT_CHART_FULL, a well-grown stat.
 func _draw_stat_chart(center: Vector2) -> void:
-	var radius = 30.0
+	var radius = 23.0
 	var points = PoolVector2Array()
 	# Plain arrays: a PoolVector2Array inside an Array is copied on every read.
 	var rings = [[], [], []]
@@ -914,10 +924,16 @@ func _draw_stat_chart(center: Vector2) -> void:
 		draw_line(center, center + spoke * radius, LINE)
 		var share = clamp(float(state[key]) / STAT_CHART_FULL, 0.06, 1.0)
 		points.append(center + spoke * radius * share)
+		# The name over the value, in a block pushed out along the spoke.
 		var title = STAT_CHART[i][1]
-		var size = _font(10, true).get_string_size(title)
-		var at = center + spoke * (radius + 9) + Vector2(-size.x / 2, 4)
-		_label(at.round(), title, 10, GOLD if state[key] >= STAT_CHART_FULL else MUTED, true)
+		var value = "%d" % state[key]
+		var font = _font(10, true)
+		var block = Vector2(max(font.get_string_size(title).x, font.get_string_size(value).x), 20)
+		var middle = center + spoke * (radius + 3) + spoke * block * 0.5
+		var top = middle.y - block.y * 0.5
+		_label(Vector2(middle.x - font.get_string_size(title).x / 2, top + 8).round(), title, 10,
+			GOLD if state[key] >= STAT_CHART_FULL else MUTED, true)
+		_label(Vector2(middle.x - font.get_string_size(value).x / 2, top + 18).round(), value, 10, TEXT, true)
 	for ring in rings:
 		ring.append(ring[0])
 		draw_polyline(PoolVector2Array(ring), LINE)
@@ -1058,7 +1074,7 @@ func _floor_hint() -> String:
 		if item.pos == state.pos:
 			return _key("W") + _loot_name(item)
 	if not _adjacent_traps().empty():
-		return _key("W") + "隣の罠を解除  成功率%d%%" % (state.dex * 2)
+		return _key("W") + "隣の罠を解除  成功率%d%%" % (Catalog.disarm_roll(state.dex) / 2)
 	if state.boss:
 		return "★の敵を倒すと出口が開く"
 	return ""
@@ -1075,9 +1091,10 @@ func _draw_equipment() -> void:
 	_draw_equipped(Rect2(428, 224, 352, 52), "防具", state.armor)
 	var stats = [
 		["STR", state.str, "近接+%d" % state.melee], ["DEX", state.dex, "射撃%d%%" % state.accuracy],
-		["AGI", state.agi, "回避%.1f%%" % (state.agi * 0.5)], ["INT", state.int, "ハック%d%%" % state.hack],
-		["CON", state.con, "回復+%d" % int(state.con / 10)], ["WIL", state.wil, "会心%.1f%%" % (state.critical * 0.5)],
-		["LUCK", state.luck, "罠回避%.1f%%" % (state.luck * 0.5)], ["PER", state.per, "罠発見%.1f%%" % (state.per * 0.5)]]
+		["AGI", state.agi, "回避%.1f%%" % (Catalog.dodge_roll(state.agi) * 0.5)], ["INT", state.int, "ハック%d%%" % state.hack],
+		["CON", state.con, "回復+%d" % Catalog.regen(state.con)], ["WIL", state.wil, "会心%.1f%%" % (state.critical * 0.5)],
+		["LUCK", state.luck, "罠回避%.1f%%" % (Catalog.luck_roll(state.luck) * 0.5)],
+		["PER", state.per, "罠発見%.1f%%" % (Catalog.notice_roll(state.per) * 0.5)]]
 	for index in range(stats.size()):
 		var stat = stats[index]
 		var x = 64 + (index % 4) * 182
@@ -1232,6 +1249,9 @@ func _register_candidates() -> void:
 
 # The list of targets to choose from, painted on the popup layer above the map.
 func _draw_popup() -> void:
+	if _choosing_growth():
+		_draw_growth()
+		return
 	if state.empty() or state.finished or equip_open or candidates.empty():
 		return
 	canvas = popup_layer
@@ -1242,6 +1262,55 @@ func _draw_popup() -> void:
 		var width = bounds.size.x - 28
 		_button(_candidate_row(i), _fit_text(candidates[i].label, 20, width - 26), "candidate_%d" % i)
 	canvas = null
+
+
+func _choosing_growth() -> bool:
+	return not state.empty() and not state.finished and not equip_open and state.hp > 0 and state.get("points", 0) > 0
+
+
+# The level-up pick: each stat sits where its spoke points on the status chart, under its movement key.
+func _draw_growth() -> void:
+	canvas = popup_layer
+	var bounds = _growth_bounds()
+	_panel(bounds)
+	_label(bounds.position + Vector2(15, 30), "レベルアップ  上げる能力を選択", 19, GOLD)
+	for i in range(GROWTH_STEPS.size()):
+		var cell = _growth_cell(GROWTH_STEPS[i])
+		var key = STAT_CHART[i][0]
+		_button(cell, "", "grow_%d" % i)
+		_label(cell.position + Vector2(6, 17), GROWTH_KEYS[i], 13, MUTED, true)
+		_label(cell.position + Vector2(30, 28), STAT_CHART[i][1], 18, CYAN, true)
+		var value = "%d → %d" % [state[key], state[key] + Catalog.LEVEL_POINTS]
+		_label(cell.position + Vector2(round((cell.size.x - _font(15, true).get_string_size(value).x) / 2), 52), value, 15, TEXT, true)
+	var middle = _growth_cell(Vector2.ZERO)
+	_label(middle.position + Vector2(18, 26), "残り%d" % state.points, 17, GOLD)
+	_label(middle.position + Vector2(8, 50), "時間切れで", 13, MUTED)
+	_label(middle.position + Vector2(8, 66), "ランダム", 13, MUTED)
+	canvas = null
+
+
+func _growth_bounds() -> Rect2:
+	var size = Vector2(3 * 104 + 24, 3 * 76 + 54)
+	return Rect2((board + (view * CELL - size) * 0.5).round(), size)
+
+
+func _growth_cell(direction: Vector2) -> Rect2:
+	var bounds = _growth_bounds()
+	return Rect2(bounds.position + Vector2(12 + (direction.x + 1) * 104, 46 + (direction.y + 1) * 76), Vector2(100, 72))
+
+
+func _grow(direction: Vector2) -> void:
+	var i = GROWTH_STEPS.find(direction)
+	if i < 0 or not _choosing_growth():
+		return
+	var key = STAT_CHART[i][0]
+	session.send_growth(state.number, key)
+	# Shown at once; the server's next snapshot confirms it.
+	state[key] += Catalog.LEVEL_POINTS
+	state.points -= 1
+	selection_text = "%s +%d" % [STAT_CHART[i][1], Catalog.LEVEL_POINTS]
+	update()
+	popup_layer.update()
 
 
 func _candidate_bounds() -> Rect2:
@@ -1448,6 +1517,7 @@ func _draw_board() -> void:
 				target_player = actor.id
 		if target_player == -1:
 			overlay.draw_rect(_actor_hitbox(tile).grow(2), RED, false, 2)
+	_draw_sight_mask()
 	# Keep text at its normal size as more tiles come into view.
 	overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
 	_draw_log()
@@ -1460,6 +1530,26 @@ func _draw_board() -> void:
 		overlay.draw_string(player_name_font, label.position + Vector2(2, 13), state.names[id], PLAYER_COLORS[id])
 	for actor in state.actors:
 		_draw_hits(actor, elapsed)
+
+
+# Covers the board outside the player's sight window: as many rows as the sight reaches above and below,
+# and columns in the board's proportion, the part the map used to be zoomed to.
+func _draw_sight_mask() -> void:
+	var window = _sight_window()
+	var whole = Rect2(board, view / map_zoom * CELL).grow(CELL)
+	for part in [Rect2(whole.position, Vector2(whole.size.x, window.position.y - whole.position.y)),
+			Rect2(whole.position.x, window.end.y, whole.size.x, whole.end.y - window.end.y),
+			Rect2(whole.position.x, window.position.y, window.position.x - whole.position.x, window.size.y),
+			Rect2(window.end.x, window.position.y, whole.end.x - window.end.x, window.size.y)]:
+		if part.size.x > 0 and part.size.y > 0:
+			overlay.draw_rect(part, DEEP)
+
+
+# The unmasked part of the board, in the same coordinates as _tile_origin.
+func _sight_window() -> Rect2:
+	var half = Vector2(view.x / view.y, 1) * (state.sight + 0.5) * CELL
+	var center = board + sight_focus + Vector2(CELL, CELL) * 0.5 - camera
+	return Rect2(center - half, half * 2)
 
 
 # Cache wrapped lines when a turn or a chat message arrives.
@@ -1719,8 +1809,10 @@ func _scroll_board() -> void:
 	for actor in state.actors:
 		if not actor.npc and actor.id == state.slot and actor.motion == MatchGame.MOTION_WALK:
 			focus += _player_pose(actor, _turn_elapsed(), 2).offset
-	# Scale terrain and sprites around the board origin, leaving the HUD unchanged.
-	map_zoom = min(1.0, view.y / (2 * state.sight + 1))
+	sight_focus = focus
+	# Scale terrain and sprites around the board origin, leaving the HUD unchanged. The scale always fits
+	# the widest sight, so it stays put as the sight changes; _draw_sight_mask hides what lies beyond.
+	map_zoom = min(1.0, view.y / (2 * Dungeon.MAX_SIGHT + 1))
 	map_transform = Transform2D.IDENTITY.scaled(Vector2.ONE * map_zoom)
 	map_transform.origin = board * (1.0 - map_zoom)
 	var span = view / map_zoom
@@ -1739,7 +1831,11 @@ func _mouse_tile() -> Vector2:
 	if not Rect2(board, view * CELL).has_point(pointer):
 		return Vector2(-1, -1)
 	var point = ((pointer - board) / map_zoom + camera) / CELL
-	return Vector2(floor(point.x), floor(point.y))
+	var tile = Vector2(floor(point.x), floor(point.y))
+	# Tiles under the sight mask cannot be pointed at.
+	if not _sight_window().has_point(_tile_origin(tile) + Vector2(CELL, CELL) * 0.5):
+		return Vector2(-1, -1)
+	return tile
 
 
 func _actor_hitbox(tile: Vector2) -> Rect2:
@@ -2016,6 +2112,11 @@ func _input(event: InputEvent) -> void:
 
 
 func _step(direction: Vector2) -> void:
+	# While a level-up pick is open, the movement keys pick a stat instead, once per press.
+	if _choosing_growth():
+		held_step = Vector2.ZERO
+		_grow(direction)
+		return
 	var dest = state.pos + direction
 	if not state.cells.get(dest, false):
 		return
@@ -2115,7 +2216,7 @@ func _command(key: String) -> void:
 				var delta = trap.pos - state.pos
 				var side = {Vector2.UP: "上", Vector2.DOWN: "下", Vector2.LEFT: "左", Vector2.RIGHT: "右"}
 				items.append({"action": {"kind": "disarm", "pos": trap.pos},
-					"label": "%sの%sを解除 %d%%" % [side[delta], Catalog.TRAPS[trap.kind].name, state.dex * 2]})
+					"label": "%sの%sを解除 %d%%" % [side[delta], Catalog.TRAPS[trap.kind].name, Catalog.disarm_roll(state.dex) / 2]})
 			_pick_option(items)
 		"A":
 			if state.pos != state.shop:
@@ -2126,7 +2227,7 @@ func _command(key: String) -> void:
 				trades.append({"action": {"kind": "sell", "index": index, "gear": id},
 					"label": "売却 %s %dG" % [Catalog.gear(id).name, Catalog.sell_price(id, state.wil)]})
 			if not state.bag.empty():
-				trades.append({"action": {"kind": "material"}, "label": "回復パック作成 %d%%" % (state.int * 2)})
+				trades.append({"action": {"kind": "material"}, "label": "回復パック作成 %d%%" % (Catalog.craft_roll(state.int) / 2)})
 			_pick_option(trades)
 		"S":
 			_choose({"kind": "heal"}, "回復")
@@ -2259,6 +2360,9 @@ func _on_button(intent: String) -> void:
 		return
 	if intent.begins_with("slot_"):
 		session.set_slot_cpu(int(intent.get_slice("_", 2)), intent.get_slice("_", 1) == "cpu")
+		return
+	if intent.begins_with("grow_"):
+		_grow(GROWTH_STEPS[int(intent.get_slice("_", 1))])
 		return
 	if intent.begins_with("step_"):
 		held_by_pointer = true

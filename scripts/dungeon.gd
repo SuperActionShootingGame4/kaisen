@@ -476,12 +476,13 @@ static func _valid(data: Dictionary, number: int, min_steps: int = MIN_STEPS, ma
 	return (data.shop != null and cells.has(data.shop)) if number % 2 == 0 else data.shop == null
 
 
-# PER stops growing at 30 with levels, which gives MAX_SIGHT; a ghost's PER 255 is held to the same view.
-const MAX_SIGHT = 10
+# Sight is BASE_SIGHT + PER / 2 steps, up to MAX_SIGHT at PER 10; more PER, as a ghost's 255, sees no farther.
+const BASE_SIGHT = 2
+const MAX_SIGHT = 7
 
 
 static func sight_range(per: int) -> int:
-	return int(min(MAX_SIGHT, 4 + int(per / 5)))
+	return int(min(MAX_SIGHT, BASE_SIGHT + int(per / 2)))
 
 
 static func visible(cells: Dictionary, origin: Vector2, target: Vector2, sight: int) -> bool:

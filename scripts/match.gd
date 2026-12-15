@@ -23,8 +23,6 @@ const MAX_HP = Catalog.BASE_HP
 const STAT_ROLL = 200
 const SEARCH_RADIUS = 2
 const REGEN_INTERVAL = 20
-const GROWING_STATS = ["str", "dex", "agi", "int", "con", "wil", "per"]
-const STAT_CAP_LEVEL = 21
 const CPU_MIN_LEVEL = 1
 const CPU_MAX_LEVEL = 16
 const CPU_DEFAULT_LEVEL = 3
@@ -92,13 +90,26 @@ func begin(depth: int, match_number: int, cpu_slots: Array, now: int, level: int
 		rotation.append(i)
 		players.append({"id": i, "cpu": cpu_slots[i], "net": 0, "held": false, "fear_turn": 0,
 			"floor": 0, "pos": floors[0][i].entry, "hp": MAX_HP,
-			"str": 10, "int": 10, "con": 10, "wil": 10,
-			"agi": 15, "dex": 20, "luck": 30, "per": 10,
+			"str": 1, "int": 1, "con": 1, "wil": 1,
+			"agi": 1, "dex": 1, "luck": 1, "per": 1,
 			"gold": 10, "packs": 1, "effects":{}, "kills":[], "rust":0, "wear":0, "seen": {}, "level": 1, "xp": 0, "leveled": false, "expert_floor": -1, "expert": false,
 			"weapon": Catalog.START_WEAPON, "armor": Catalog.START_ARMOR, "bag": [],
 			"facing": Vector2.DOWN, "motion": MOTION_IDLE, "strike": floors[0][i].entry,
-			"note": "", "log": [], "hurt": 0,
+			"note": "", "log": [], "hurt": 0, "points": 0, "hp_growth": 0, "max_sp": Catalog.MAX_SP,
 			"sp": Catalog.MAX_SP, "skill": Catalog.SKILL_IDS[rng.randi_range(0, Catalog.SKILL_IDS.size() - 1)]})
+		# Character creation: the bonus points land on random stats, and a higher CON starts with more HP.
+		var player = players[-1]
+		var bonus = {}
+		for _point in range(Catalog.BONUS_POINTS):
+			var key = Catalog.STAT_KEYS[rng.randi_range(0, Catalog.STAT_KEYS.size() - 1)]
+			player[key] += 1
+			bonus[key] = bonus.get(key, 0) + 1
+		player.hp = _max_hp(player)
+		var parts = []
+		for key in Catalog.STAT_KEYS:
+			if bonus.has(key):
+				parts.append("%s+%d" % [key.to_upper(), bonus[key]])
+		_log(player, "初期ボーナス  " + PoolStringArray(parts).join(" "))
 	Dungeon.rng_shuffle(rotation, rng)
 	_set_initiative()
 	deadline = now + turn_ms
@@ -111,7 +122,7 @@ func _set_initiative() -> void:
 	var rest = []
 	for slot in rotation:
 		var player = players[slot]
-		if player.hp > 0 and _roll(_stat(player,"agi")):
+		if player.hp > 0 and _roll(Catalog.dodge_roll(_stat(player,"agi"))):
 			first.append(slot)
 		else:
 			rest.append(slot)
@@ -149,8 +160,9 @@ func submit(slot: int, match_number: int, input_turn: int, sequence: int, action
 func decisions() -> Array:
 	var result = []
 	for player in players:
+		# A player with stat points to spend is not done until they are spent.
 		result.append(player.cpu or player.hp <= 0 or absent.has(player.id)
-			or (inputs.has(player.id) and inputs[player.id].decided))
+			or (inputs.has(player.id) and inputs[player.id].decided and player.points == 0))
 	return result
 
 
@@ -172,6 +184,10 @@ func _turn_over(now: int) -> bool:
 func advance(now: int) -> bool:
 	if finished or not _turn_over(now):
 		return false
+	# Points still unspent when the turn ends go to random stats.
+	for player in players:
+		if player.hp > 0:
+			_grow_randomly(player, "時間切れ  ")
 	for player in players:
 		player.motion = MOTION_IDLE
 		player.note = ""
@@ -186,7 +202,7 @@ func advance(now: int) -> bool:
 			Rules.new(self,_zone(player)).start_turn(player)
 			# Draining enemies stop the regeneration while their effect lasts.
 			if turn % Catalog.SP_INTERVAL == 0 and not Rules.has(player,"drain",turn):
-				player.sp = int(min(Catalog.MAX_SP, player.sp + 1))
+				player.sp = int(min(player.max_sp, player.sp + 1))
 		player.held = player.net > 0
 		player.net = int(max(0, player.net - 1))
 	for zones in floors:
@@ -208,7 +224,7 @@ func advance(now: int) -> bool:
 	if turn % REGEN_INTERVAL == 0:
 		for player in players:
 			if player.hp > 0 and player.hp < _max_hp(player) and not Rules.has(player,"noheal",turn):
-				var restored = int(min(_max_hp(player) - player.hp, int(player.con / 10)))
+				var restored = int(min(_max_hp(player) - player.hp, Catalog.regen(player.con)))
 				player.hp += restored
 				_log(player, "自然回復 HP+%d" % restored)
 	if _alive_count() == 0 or turn >= turn_limit:
@@ -269,7 +285,7 @@ func floor_view(slot: int, now: int) -> Dictionary:
 			loot.append(item)
 	var traps = []
 	for trap in data.traps:
-		if trap.revealed and known.has(trap.pos):
+		if (trap.revealed or trap.get("owner", -1) == slot) and known.has(trap.pos):
 			traps.append({"pos": trap.pos, "kind": trap.kind})
 	var fields = []
 	for patch in data.get("areas",[]):
@@ -307,7 +323,7 @@ func floor_view(slot: int, now: int) -> Dictionary:
 		"agi": player.agi, "dex": player.dex, "luck": player.luck, "per": player.per,
 		"atk": _attack_power(player), "range": weapon.range, "def": _defense(player), "stealth": _stealthy(player),
 		"packs": player.packs, "floor": depth + 1, "depth": floors.size(), "cells": view,
-		"sp": player.sp, "max_sp": Catalog.MAX_SP, "skill": player.skill, "guard": Rules.has(player,"guard",turn),
+		"sp": player.sp, "max_sp": player.max_sp, "skill": player.skill, "guard": Rules.has(player,"guard",turn), "points": player.points,
 		"ghost": player.ghost_until - turn if _is_ghost(player) else 0,
 		"sight": sight, "fields":fields, "hack":_hack(player), "visible": current, "actors": actors, "loot": loot, "traps": traps, "players": standings,
 		"entry": data.entry if known.has(data.entry) else null,
@@ -334,14 +350,14 @@ func _stat(p, key):
 func _sight(player):
 	if Rules.has(player,"blind",turn):
 		return 1
-	return Dungeon.sight_range(_stat(player,"per")) - (2 if Rules.has(player,"spam",turn) else 0)
+	return int(max(1, Dungeon.sight_range(_stat(player,"per")) - (2 if Rules.has(player,"spam",turn) else 0)))
 
 
 # The chance in percent that the hack skill succeeds.
 func _hack(p):
 	if Rules.has(p,"nohack",turn):
 		return 0
-	return int(clamp(Catalog.HACK_BASE + _stat(p,"int") - (10 if Rules.has(p,"noise",turn) else 0), 0, 100))
+	return int(clamp(Catalog.hack_chance(_stat(p,"int")) - (10 if Rules.has(p,"noise",turn) else 0), 0, 100))
 
 
 func _weight(player: Dictionary) -> int:
@@ -352,7 +368,7 @@ func _weight(player: Dictionary) -> int:
 
 
 func _capacity(player: Dictionary) -> int:
-	return 6 + player.str
+	return Catalog.capacity(player.str)
 
 
 func _can_carry(player: Dictionary, id: String) -> bool:
@@ -360,24 +376,24 @@ func _can_carry(player: Dictionary, id: String) -> bool:
 
 
 func _melee_bonus(player: Dictionary) -> int:
-	return int((player.str - 10) / 5)
+	return Catalog.melee_bonus(player.str)
 
 
 func _accuracy(player: Dictionary) -> int:
 	if Rules.has(player,"smoke",turn):
 		return 50
 	var penalty = 30 if Rules.has(player,"paper",turn) else 0
-	return int(min(100,70+_stat(player,"dex"))-penalty)
+	return Catalog.accuracy(_stat(player,"dex")) - penalty
 
 
 func _critical(player: Dictionary) -> int:
-	return 0 if player.fear_turn == turn else int(_stat(player,"dex") / 2) + _stat(player,"wil")
+	return 0 if player.fear_turn == turn else Catalog.critical_roll(_stat(player,"dex"), _stat(player,"wil"))
 
 
 func _max_hp(player: Dictionary) -> int:
 	if _is_ghost(player):
 		return Catalog.GHOST_HP
-	return MAX_HP + int((player.con - 10) / 2) + (0 if Rules.has(player,"emp",turn) else Catalog.gear(player.armor).hp) + Catalog.level_hp(player.level)
+	return MAX_HP + Catalog.hp_bonus(player.con) + (0 if Rules.has(player,"emp",turn) else Catalog.gear(player.armor).hp) + player.hp_growth
 
 
 func _attack_power(player: Dictionary) -> int:
@@ -396,21 +412,55 @@ func _gain_xp(player: Dictionary, amount: int) -> void:
 	player.xp += amount
 	player.note += "  EXP+%d" % amount
 	player.log[-1].text += "  EXP+%d" % amount
+	var sp_gain = 0
 	while player.level < Catalog.MAX_LEVEL and player.xp >= Catalog.xp_to_next(player.level):
 		player.xp -= Catalog.xp_to_next(player.level)
 		player.level += 1
+		# The stats as they stand decide how much HP and SP the level adds.
+		player.hp_growth += Catalog.level_hp_gain(_stat(player, "con"))
+		sp_gain += Catalog.level_sp_gain(_stat(player, "int"), _stat(player, "wil"))
+	player.max_sp += sp_gain
+	player.sp += sp_gain
 	if player.level == Catalog.MAX_LEVEL:
 		player.xp = 0
 	if player.level == before:
 		return
-	var growth = min(STAT_CAP_LEVEL, player.level) - min(STAT_CAP_LEVEL, before)
-	for stat in GROWING_STATS:
-		player[stat] += growth
+	# Stat points wait for the player's pick; CPUs pick at random at once.
+	player.points += player.level - before
+	if player.cpu:
+		_grow_randomly(player, "")
 	var hp = _max_hp(player) - old_hp
 	var atk = _attack_power(player) - old_atk
 	player.hp += hp
 	player.leveled = true
-	_say(player, "Lv%dに上昇  最大HP+%d%s" % [player.level, hp, " 攻撃+%d" % atk if atk > 0 else ""])
+	_say(player, "Lv%dに上昇  最大HP+%d%s%s%s" % [player.level, hp, " 最大SP+%d" % sp_gain if sp_gain > 0 else "",
+		" 攻撃+%d" % atk if atk > 0 else "",
+		"  上げる能力を選択" if player.points > 0 else ""])
+
+
+# Spends one of the player's stat points on a stat. Takes no turn; the player's own pick comes through here.
+func grow(slot: int, match_number: int, key: String) -> bool:
+	if finished or match_number != number or slot < 0 or slot >= players.size():
+		return false
+	var player = players[slot]
+	if player.hp <= 0 or player.points <= 0 or not key in Catalog.STAT_KEYS:
+		return false
+	_raise(player, key, "")
+	return true
+
+
+func _raise(player: Dictionary, key: String, reason: String) -> void:
+	var old_hp = _max_hp(player)
+	player[key] += Catalog.LEVEL_POINTS
+	player.points -= 1
+	# A higher CON raises the maximum HP, and the current HP with it.
+	player.hp += int(max(0, _max_hp(player) - old_hp))
+	_log(player, "%s%s+%d" % [reason, key.to_upper(), Catalog.LEVEL_POINTS])
+
+
+func _grow_randomly(player: Dictionary, reason: String) -> void:
+	while player.points > 0:
+		_raise(player, Catalog.STAT_KEYS[rng.randi_range(0, Catalog.STAT_KEYS.size() - 1)], reason)
 
 
 func _defense(player: Dictionary) -> int:
@@ -510,24 +560,32 @@ func _search_traps(player: Dictionary) -> void:
 		var distance = Dungeon.distance(player.pos, trap.pos)
 		if trap.revealed or distance == 0 or distance > SEARCH_RADIUS:
 			continue
-		if Dungeon.visible(data.cells, player.pos, trap.pos, SEARCH_RADIUS) and _roll(_stat(player,"per")):
+		if Dungeon.visible(data.cells, player.pos, trap.pos, SEARCH_RADIUS) and _roll(Catalog.notice_roll(_stat(player,"per"))):
 			trap.revealed = true
 			_log(player, "PER！%sを発見" % Catalog.TRAPS[trap.kind].name)
 
 
 func _spring(player: Dictionary, data: Dictionary, trap: Dictionary) -> void:
 	trap.revealed = true
-	var lucky = _roll(_stat(player,"luck"))
+	var lucky = _roll(Catalog.luck_roll(_stat(player,"luck")))
 	if lucky and trap.kind != Catalog.TRAP_PIT:
 		_say(player, "LUCK！%sを回避" % Catalog.TRAPS[trap.kind].name)
 		return
 	match trap.kind:
-		"snare","mine","seeker":
+		"snare","seeker":
 			data.traps.erase(trap)
 			if trap.kind=="snare":
 				player.net = 1
 			_say(player,Catalog.TRAPS[trap.kind].name+"が作動")
 			_damage(player,1 if trap.kind=="snare" else 8)
+		"mine":
+			# A mine leaves a quarter of the HP, rounded down: at 3 HP or less it is fatal.
+			data.traps.erase(trap)
+			var amount = player.hp - int(player.hp / 4)
+			_say(player, "地雷が爆発  %dダメージ" % amount)
+			if trap.has("owner") and trap.owner != player.id:
+				_log(players[trap.owner], "%sが地雷を踏んだ" % names[player.id], player.id)
+			_damage(player, amount)
 		Catalog.TRAP_SHOCK:
 			var amount = Catalog.shock_damage(player.floor + 1)
 			if Rules.has(player,"wet",turn) or Rules.new(self,data).area_at(player.pos,"wet"):
@@ -535,7 +593,7 @@ func _spring(player: Dictionary, data: Dictionary, trap: Dictionary) -> void:
 			_say(player, "電撃床で %d ダメージ" % amount)
 			_damage(player, amount)
 		Catalog.TRAP_NET:
-			if _roll(_stat(player,"con")):
+			if _roll(Catalog.resist_roll(_stat(player,"con"))):
 				_say(player, "CON！拘束に抵抗")
 				return
 			player.net = Catalog.NET_TURNS
@@ -608,8 +666,9 @@ func _apply(player: Dictionary, action: Dictionary) -> void:
 			_use_skill(player, data, action.dir)
 		"disarm":
 			for trap in data.traps:
-				if trap.revealed and trap.pos == action.pos and Dungeon.distance(player.pos, trap.pos) == 1:
-					if _roll(_stat(player,"dex") * 4):
+				if (trap.revealed or trap.get("owner", -1) == player.id) and trap.pos == action.pos \
+						and Dungeon.distance(player.pos, trap.pos) == 1:
+					if _roll(Catalog.disarm_roll(_stat(player,"dex"))):
 						data.traps.erase(trap)
 						_say(player, "罠を解除")
 					else:
@@ -622,7 +681,7 @@ func _apply(player: Dictionary, action: Dictionary) -> void:
 				_say(player, "取引できない")
 				return
 			if action.kind == "craft":
-				if not _roll(_stat(player,"int") * 4):
+				if not _roll(Catalog.craft_roll(_stat(player,"int"))):
 					_say(player, "作成失敗。素材は残った")
 					return
 				player.packs += 1
@@ -718,7 +777,7 @@ func _strike_rival(player: Dictionary, target: Dictionary) -> void:
 	if _missed(player, target.pos):
 		_log(target, "%sの射撃が外れた" % names[player.id], player.id)
 		return
-	if _roll(_stat(target,"agi")):
+	if _roll(Catalog.dodge_roll(_stat(target,"agi"))):
 		_log(target, "%sの攻撃を回避" % names[player.id], player.id)
 		_say(player, "%sに回避された" % names[target.id], target.id)
 		return
@@ -856,6 +915,21 @@ func _use_skill(player: Dictionary, data: Dictionary, direction: Vector2) -> voi
 					found += 1
 			player.sp -= skill.sp
 			_say(player, "罠探知  %d個発見" % found if found > 0 else "罠探知  周囲に隠れた罠はない")
+		"mine":
+			var spot = player.pos + direction
+			if not data.cells.has(spot) or not Dungeon.can_step(data.cells, player.pos, spot) \
+					or spot in [data.entry, data.exit, data.shop] or not _enemy_at(data, spot).empty() \
+					or not _player_at(player.floor, spot, player.id).empty():
+				_say(player, "地雷設置  そこには置けない")
+				return
+			for trap in data.traps:
+				if trap.pos == spot:
+					_say(player, "地雷設置  そこには罠がある")
+					return
+			player.sp -= skill.sp
+			# Hidden like any trap; only its owner sees it until someone finds or springs it.
+			data.traps.append({"pos": spot, "kind": "mine", "revealed": false, "owner": player.id})
+			_say(player, "地雷を設置")
 		"guard":
 			player.sp -= skill.sp
 			player.effects["guard"] = turn + Catalog.GUARD_TURNS - 1
@@ -1124,11 +1198,11 @@ func _cpu_action(player: Dictionary) -> Dictionary:
 	return {"kind": "wait"}
 
 
-# CPU players know as much about traps as everyone else: they only avoid the revealed ones.
+# CPU players know as much about traps as everyone else: they avoid the revealed ones and their own mines.
 func _cpu_cells(player: Dictionary, data: Dictionary) -> Dictionary:
 	var cells = data.cells.duplicate()
 	for trap in data.traps:
-		if trap.revealed and trap.pos != player.pos:
+		if (trap.revealed or trap.get("owner", -1) == player.id) and trap.pos != player.pos:
 			cells.erase(trap.pos)
 	return cells
 

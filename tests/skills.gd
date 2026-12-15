@@ -11,6 +11,9 @@ func setup(skill: String) -> Array:
 	var game = Game.new()
 	assert(game.begin(8, 1, [false], 0))
 	var player = game.players[0]
+	for key in game.Rules.BASE:
+		player[key] = game.Rules.BASE[key]
+	player.hp = game._max_hp(player)
 	var data = game._zone(player)
 	data.cells = {}
 	for x in range(7):
@@ -27,6 +30,8 @@ func setup(skill: String) -> Array:
 	player.sp = Catalog.MAX_SP
 	player.agi = 0
 	player.dex = 200
+	# The widest sight, so that the snipe can see across the room.
+	player.per = 30
 	return [game, player, data]
 
 
@@ -179,6 +184,7 @@ func _init():
 	# Ghost: X does nothing, and dropping out turns the player into a ghost instead.
 	setup_ghost()
 	setup_bomb()
+	setup_mine()
 	print("Skill tests passed")
 	quit()
 
@@ -211,7 +217,7 @@ func setup_ghost():
 		game.advance(now)
 		if player.hp == 0:
 			break
-	assert(player.hp == 0 and player.str == 10 and player.gold == 0)
+	assert(player.hp == 0 and player.str == game.Rules.BASE.str and player.gold == 0)
 	assert(game.turn >= Catalog.GHOST_TURNS)
 	# A second death is final: no ghost again.
 	player.hp = 5
@@ -263,3 +269,35 @@ func setup_bomb():
 	game.players[3].pos = Vector2(8, 2)
 	game._damage(game.players[2], 100)
 	assert(game.players[1].hp == 0 and game.players[3].hp == 0)
+
+
+# Mine: laid ahead, seen only by its owner, and leaves a quarter of the HP of whoever steps on it.
+func setup_mine():
+	var s = setup("mine")
+	var game = s[0]
+	var player = s[1]
+	var data = s[2]
+	use(game, player, Vector2(1, 1))
+	assert(player.sp == Catalog.MAX_SP - Catalog.SKILLS.mine.sp)
+	assert(data.traps.size() == 1 and data.traps[0].pos == Vector2(4, 4) and not data.traps[0].revealed)
+	assert(game.floor_view(0, 0).traps.size() == 1)
+	# Not on a trap, a wall or off the floor; these cost nothing.
+	use(game, player, Vector2(1, 1))
+	player.pos = Vector2(6, 6)
+	use(game, player, Vector2(1, 0))
+	assert(data.traps.size() == 1 and player.sp == Catalog.MAX_SP - Catalog.SKILLS.mine.sp)
+	# Springing it: 10 HP becomes 2, 3 HP becomes 0. LUCK can dodge it, so LUCK is 0 here.
+	player.luck = 0
+	player.hp = 10
+	game._spring(player, data, data.traps[0])
+	assert(player.hp == 2 and data.traps.empty())
+	player.hp = 3
+	game._spring(player, data, {"pos": player.pos, "kind": "mine", "revealed": false})
+	assert(player.hp == 0)
+	# Mines appear on their own from 8F.
+	var rng = RandomNumberGenerator.new()
+	var seen = false
+	for i in range(400):
+		assert(Catalog.pick_trap(rng, 7, false) != "mine")
+		seen = seen or Catalog.pick_trap(rng, 8, false) == "mine"
+	assert(seen)
