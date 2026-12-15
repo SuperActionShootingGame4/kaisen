@@ -61,6 +61,8 @@ const WALK_MOTION_SECONDS = 0.28
 # A step key or D-pad button held at least this long keeps walking, one step each turn.
 const HOLD_REPEAT_MS = 300
 const SP_COLOR = Color("#b48cff")
+# Ghosts are drawn pale blue and see-through.
+const GHOST_TINT = Color(1.4, 1.7, 2.0, 0.6)
 # The chosen character on the selection screen turns on the spot: front, front left, left, and on round.
 const SPIN_FACINGS = [Vector2.DOWN, Vector2(-1, 1), Vector2.LEFT, Vector2(-1, -1),
 	Vector2.UP, Vector2(1, -1), Vector2.RIGHT, Vector2(1, 1)]
@@ -941,8 +943,11 @@ func _draw_buttons(area: Rect2) -> void:
 	_touch_button(Rect2(Vector2(area.position.x, top), size), "攻撃",
 		"射程内 %d体" % targets.size() if not targets.empty() else "相手なし", "attack",
 		alive and not targets.empty(), not targets.empty(), "Z")
-	_touch_button(Rect2(Vector2(area.end.x - size.x, top), size), skill.name,
-		"SP%d / %d" % [skill.sp, state.sp], "skill", alive and state.sp >= skill.sp, false, "X")
+	var skill_detail = "SP%d / %d" % [skill.sp, state.sp]
+	if skill.get("passive", false):
+		skill_detail = "幽霊 残り%dT" % state.ghost if state.get("ghost", 0) > 0 else "脱落時に自動"
+	_touch_button(Rect2(Vector2(area.end.x - size.x, top), size), skill.name, skill_detail, "skill",
+		alive and state.sp >= skill.sp and not skill.get("passive", false), false, "X")
 	top += size.y + gap
 	var specs = [
 		["回収" if nearby.empty() else "回収・解除", "足元の物資" if nearby.empty() else "隣の罠", "command_W", alive and (loot_here or not nearby.empty()), "W"],
@@ -1267,11 +1272,11 @@ func _load_player_sprites() -> void:
 
 
 func _draw_player_sprite(canvas: CanvasItem, slot: int, position: Vector2, scale: int,
-		facing: Vector2 = Vector2.DOWN, frame: int = 0) -> void:
+		facing: Vector2 = Vector2.DOWN, frame: int = 0, tint: Color = Color.white) -> void:
 	var size = PLAYER_SPRITE_SIZE * scale
 	var bounds = Rect2(position, Vector2(size, size))
 	var lineup = state.characters if not state.empty() else _menu_characters()
-	_draw_character(canvas, lineup[slot], bounds, facing, frame)
+	_draw_character(canvas, lineup[slot], bounds, facing, frame, tint)
 
 
 # One of the eight views: a facing is a step to a touching tile, or none at all.
@@ -1280,7 +1285,8 @@ static func _view(facing: Vector2) -> Vector2:
 	return Vector2.DOWN if view == Vector2.ZERO else view
 
 
-func _draw_character(canvas: CanvasItem, id: int, bounds: Rect2, facing: Vector2, frame: int) -> void:
+func _draw_character(canvas: CanvasItem, id: int, bounds: Rect2, facing: Vector2, frame: int,
+		tint: Color = Color.white) -> void:
 	var texture = player_sprites[id]
 	if texture != null:
 		var column = PLAYER_FACINGS.find(_view(facing))
@@ -1289,7 +1295,7 @@ func _draw_character(canvas: CanvasItem, id: int, bounds: Rect2, facing: Vector2
 			column = PLAYER_FACINGS.find(Vector2(_view(facing).x, 0))
 		var source = Rect2(Vector2(column, frame) * PLAYER_SPRITE_SIZE,
 			Vector2(PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE))
-		canvas.draw_texture_rect_region(texture, bounds, source)
+		canvas.draw_texture_rect_region(texture, bounds, source, tint)
 	else:
 		canvas.draw_rect(bounds, MUTED, false)
 
@@ -1368,9 +1374,10 @@ func _draw_board() -> void:
 		elif field.kind=="bait":
 			_draw_icon({"kind":"gear","gear":"railgun"},at+Vector2(10,10),2)
 		else:
-			var colors = {"wet":CYAN,"grass":Color.green,"毒":Color.purple,"sleep":Color.blue,"acid":Color.yellow}
+			var colors = {"wet":CYAN,"grass":Color.green,"毒":Color.purple,"sleep":Color.blue,"acid":Color.yellow,
+				"blast":Color("#ff7a2e")}
 			var color = colors.get(field.kind,RED)
-			color.a = 0.65 if field.kind=="warning" else 0.28
+			color.a = 0.65 if field.kind=="warning" else (0.5 if field.kind=="blast" else 0.28)
 			overlay.draw_rect(Rect2(at,Vector2(CELL,CELL)),color)
 	if state.entry != null:
 		_draw_marker(overlay, _tile_origin(state.entry), CELL, ENTRY, "in")
@@ -1568,7 +1575,8 @@ func _draw_player(actor: Dictionary, elapsed: float) -> Rect2:
 	var size = Vector2(PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE) * scale
 	var pose = _player_pose(actor, elapsed, scale)
 	var at = _tile_origin(actor.pos) + Vector2(22, 22) - size * 0.5 + pose.offset
-	_draw_player_sprite(overlay, actor.id, at, scale, player_facing if actor.id == state.slot else actor.facing, pose.frame)
+	_draw_player_sprite(overlay, actor.id, at, scale, player_facing if actor.id == state.slot else actor.facing, pose.frame,
+		GHOST_TINT if actor.get("ghost", false) else Color.white)
 	if pose.strike:
 		_draw_strike(at + size * 0.5, actor, scale)
 	return Rect2(at, size)
@@ -2006,6 +2014,9 @@ func _attack_forward() -> void:
 # X and the skill button: the skill acts toward the way the player faces.
 func _use_skill() -> void:
 	var skill = Catalog.SKILLS[state.skill]
+	if skill.get("passive", false):
+		selection_text = "%sは自動で発動します  %s" % [skill.name, skill.desc]
+		return
 	if state.sp < skill.sp:
 		selection_text = "SPが足りません  %s SP%d" % [skill.name, skill.sp]
 		return

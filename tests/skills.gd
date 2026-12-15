@@ -175,5 +175,91 @@ func _init():
 		now = game.deadline
 		assert(game.advance(now))
 	assert(game.players[0].sp == 3)
+
+	# Ghost: X does nothing, and dropping out turns the player into a ghost instead.
+	setup_ghost()
+	setup_bomb()
 	print("Skill tests passed")
 	quit()
+
+
+func setup_ghost():
+	var parts = setup("ghost")
+	var game = parts[0]
+	var player = parts[1]
+	var data = parts[2]
+	player.gold = 30
+	use(game, player)
+	assert(player.sp == Catalog.MAX_SP and player.note.find("自動") >= 0)
+	game._damage(player, 1000)
+	assert(player.hp == Catalog.GHOST_HP and game._max_hp(player) == Catalog.GHOST_HP)
+	assert(game._is_ghost(player) and player.gold == 30)
+	for key in Catalog.STAT_KEYS:
+		assert(player[key] == Catalog.GHOST_STAT)
+	assert(game.floor_view(0, 0).ghost == Catalog.GHOST_TURNS)
+	# Normal enemy attacks pass through; their special skills still hurt.
+	var e = enemy(data, 1, Vector2(4, 3))
+	var rules = game.Rules.new(game, data)
+	rules.strike(e, player, 1.0, true)
+	assert(player.hp == Catalog.GHOST_HP)
+	rules.wound(player, 6, "test")
+	assert(player.hp == Catalog.GHOST_HP - 6)
+	# Time runs out: the ghost vanishes, drops out, and gets its own stats back.
+	var now = 0
+	for _i in range(Catalog.GHOST_TURNS + 1):
+		now = game.deadline
+		game.advance(now)
+		if player.hp == 0:
+			break
+	assert(player.hp == 0 and player.str == 10 and player.gold == 0)
+	assert(game.turn >= Catalog.GHOST_TURNS)
+	# A second death is final: no ghost again.
+	player.hp = 5
+	game._damage(player, 10)
+	assert(player.hp == 0)
+
+
+# Bomb: on 5F, a blast from (1,1) hits a player 4 steps away, misses one 6 steps away and one behind a wall.
+func setup_bomb():
+	var game = Game.new()
+	assert(game.begin(8, 1, [false, true, true, true], 0))
+	var data = game.floors[4][0]
+	data.cells = {}
+	for x in range(9):
+		for y in range(3):
+			data.cells[Vector2(x, y)] = true
+	for pos in [Vector2(3, 3), Vector2(3, 4), Vector2(3, 5), Vector2(2, 5), Vector2(1, 5)]:
+		data.cells[pos] = true
+	data.enemies = []
+	data.traps = []
+	data.loot = []
+	var spots = [Vector2(1, 1), Vector2(5, 1), Vector2(7, 1), Vector2(1, 5)]
+	for i in range(4):
+		var p = game.players[i]
+		p.floor = 4
+		p.pos = spots[i]
+		p.hp = 10
+		p.skill = "aid"
+	var bomber = game.players[0]
+	bomber.skill = "bomb"
+	use(game, bomber)
+	assert(bomber.sp == Catalog.MAX_SP)
+	game._damage(bomber, 100)
+	assert(bomber.hp == 0)
+	assert(game.players[1].hp == 0)
+	assert(game.players[2].hp == 10)
+	assert(game.players[3].hp == 10)
+	var view = game.floor_view(2, 0)
+	var shown = false
+	for field in view.fields:
+		shown = shown or field.kind == "blast"
+	assert(shown)
+	# A bomber caught in another blast explodes too.
+	game.players[2].skill = "bomb"
+	game.players[2].pos = Vector2(1, 1)
+	game.players[1].hp = 10
+	game.players[1].skill = "bomb"
+	game.players[1].pos = Vector2(5, 1)
+	game.players[3].pos = Vector2(8, 2)
+	game._damage(game.players[2], 100)
+	assert(game.players[1].hp == 0 and game.players[3].hp == 0)

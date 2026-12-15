@@ -413,6 +413,10 @@ func strike(e,p,mult = 1.0, guaranteed = false):
 	if k == 15:
 		e.hp = max(0,e.hp-1)
 		death(e)
+	# Normal attacks pass through ghosts; special skills still hurt them.
+	if g._is_ghost(p):
+		g._log(p,"%sの攻撃がすり抜けた" % info.name)
+		return
 	var sure = guaranteed or k in [54,173,202,216,242,253] or (k == 179 and living(k).size()>=3)
 	if not sure and ((k == 3 and chance(35)) or g._roll(g._stat(p,"agi"))):
 		g._log(p,"%sの攻撃を回避" % info.name)

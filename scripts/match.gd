@@ -176,6 +176,8 @@ func advance(now: int) -> bool:
 		player.motion = MOTION_IDLE
 		player.note = ""
 		player.hurt = 0
+		if _is_ghost(player) and turn >= player.ghost_until:
+			_vanish(player)
 		player.leveled = false
 		for key in player.effects.keys():
 			if player.effects[key] < turn:
@@ -249,7 +251,7 @@ func floor_view(slot: int, now: int) -> Dictionary:
 			actors.append({"id": other.id, "pos": other.pos, "hp": other.hp, "max_hp": _max_hp(other), "npc": false,
 				"attackable": _is_rival(player, other), "facing": other.facing, "motion": motion,
 				"strike": other.strike, "weapon": other.weapon, "armor": other.armor, "hurt": other.hurt,
-				"level": other.level, "leveled": other.leveled})
+				"level": other.level, "leveled": other.leveled, "ghost": _is_ghost(other)})
 	for enemy in data.enemies:
 		# Enemies destroyed this turn stay in the snapshot once so clients can show the explosion.
 		if (enemy.hp > 0 or enemy.hurt > 0) and current.has(enemy.pos):
@@ -282,6 +284,11 @@ func floor_view(slot: int, now: int) -> Dictionary:
 			fields.append({"pos":e.aim,"kind":"warning"})
 		if e.hidden and current.has(e.pos) and e.kind in [32,190] and not e.gate:
 			fields.append({"pos":e.pos,"kind":"vendor" if e.kind==32 else "bait"})
+	for blast in data.get("blasts", []):
+		if blast.until >= turn:
+			for cell in blast.cells:
+				if current.has(cell):
+					fields.append({"pos": cell, "kind": "blast"})
 	for pos in data.get("grass",[]):
 		if current.has(pos):
 			fields.append({"pos":pos,"kind":"grass"})
@@ -301,6 +308,7 @@ func floor_view(slot: int, now: int) -> Dictionary:
 		"atk": _attack_power(player), "range": weapon.range, "def": _defense(player), "stealth": _stealthy(player),
 		"packs": player.packs, "floor": depth + 1, "depth": floors.size(), "cells": view,
 		"sp": player.sp, "max_sp": Catalog.MAX_SP, "skill": player.skill, "guard": Rules.has(player,"guard",turn),
+		"ghost": player.ghost_until - turn if _is_ghost(player) else 0,
 		"sight": sight, "fields":fields, "hack":_hack(player), "visible": current, "actors": actors, "loot": loot, "traps": traps, "players": standings,
 		"entry": data.entry if known.has(data.entry) else null,
 		"exit": data.exit if known.has(data.exit) else null,
@@ -367,6 +375,8 @@ func _critical(player: Dictionary) -> int:
 
 
 func _max_hp(player: Dictionary) -> int:
+	if _is_ghost(player):
+		return Catalog.GHOST_HP
 	return MAX_HP + int((player.con - 10) / 2) + (0 if Rules.has(player,"emp",turn) else Catalog.gear(player.armor).hp) + Catalog.level_hp(player.level)
 
 
@@ -712,6 +722,10 @@ func _strike_rival(player: Dictionary, target: Dictionary) -> void:
 		_log(target, "%sの攻撃を回避" % names[player.id], player.id)
 		_say(player, "%sに回避された" % names[target.id], target.id)
 		return
+	if _is_ghost(target):
+		_log(target, "%sの攻撃がすり抜けた" % names[player.id], player.id)
+		_say(player, "攻撃が%sをすり抜けた" % names[target.id], target.id)
+		return
 	var hit = _hit(player, _defense(target))
 	_log(target, hit.prefix + "%sから %d ダメージ" % [names[player.id], hit.amount], player.id)
 	_damage(target, hit.amount)
@@ -771,6 +785,9 @@ func _skill_targets(player: Dictionary, data: Dictionary, direction: Vector2) ->
 
 func _use_skill(player: Dictionary, data: Dictionary, direction: Vector2) -> void:
 	var skill = Catalog.SKILLS[player.skill]
+	if skill.get("passive", false):
+		_say(player, "%sは脱落時に自動で発動する" % skill.name)
+		return
 	if player.sp < skill.sp:
 		_say(player, "SPが足りない（%s SP%d）" % [skill.name, skill.sp])
 		return
@@ -927,24 +944,86 @@ func _damage(player: Dictionary, amount: int) -> void:
 	player.hp = max(0, player.hp - amount)
 	player.hurt += amount
 	if player.hp == 0:
-		var data = _zone(player)
-		for item in [["pack", player.packs], ["gold", player.gold]]:
-			if item[1] > 0:
-				_drop_loot(data, player.pos, item[0], item[1])
-		for gear_id in player.bag:
-			_drop_loot(data, player.pos, "gear", 1, gear_id)
-		for slot in ["weapon", "armor"]:
-			if Catalog.gear(player[slot]).tier > 0:
-				_drop_loot(data, player.pos, "gear", 1, player[slot])
-		player.bag = []
-		player.weapon = Catalog.START_WEAPON
-		player.armor = Catalog.START_ARMOR
-		player.packs = 0
-		player.gold = 0
-		_say(player, "脱落")
-		for other in players:
-			if other.id != player.id:
-				_log(other, "%sが脱落" % names[player.id], player.id)
+		if player.skill == "ghost" and not player.has("ghost_until"):
+			_haunt(player)
+		else:
+			_eliminate(player)
+			if player.skill == "bomb":
+				_explode(player)
+
+
+# The bomb skill: the player's fall sets off a blast that walls stop. It hits every other player in reach,
+# and a bomber that it drops out explodes in turn.
+func _explode(player: Dictionary) -> void:
+	var data = _zone(player)
+	var cells = []
+	for cell in data.cells:
+		if data.cells[cell] and Dungeon.visible(data.cells, player.pos, cell, Catalog.BLAST_RADIUS):
+			cells.append(cell)
+	var blasts = []
+	for blast in data.get("blasts", []):
+		if blast.until >= turn:
+			blasts.append(blast)
+	# Shown in the snapshot after this turn, then gone.
+	blasts.append({"cells": cells, "until": turn + 1})
+	data.blasts = blasts
+	_say(player, "自爆！")
+	for other in players:
+		if other.id == player.id or other.hp <= 0 or other.floor != player.floor:
+			continue
+		if _zone_index(other.id, other.floor) != _zone_index(player.id, player.floor):
+			continue
+		if Dungeon.visible(data.cells, player.pos, other.pos, Catalog.BLAST_RADIUS):
+			_log(other, "%sの自爆で %d ダメージ" % [names[player.id], Catalog.BLAST_DAMAGE], player.id)
+			_damage(other, Catalog.BLAST_DAMAGE)
+
+
+# The ghost skill: instead of dropping out, the player keeps everything and acts on as a ghost.
+func _haunt(player: Dictionary) -> void:
+	player.ghost_until = turn + Catalog.GHOST_TURNS
+	player.ghost_stats = {}
+	for key in Catalog.STAT_KEYS:
+		player.ghost_stats[key] = player[key]
+		player[key] = Catalog.GHOST_STAT
+	player.hp = Catalog.GHOST_HP
+	_say(player, "ゴースト化！ 幽霊として%dターン行動できる" % Catalog.GHOST_TURNS)
+	for other in players:
+		if other.id != player.id:
+			_log(other, "%sが幽霊になった" % names[player.id], player.id)
+
+
+func _is_ghost(player: Dictionary) -> bool:
+	return player.has("ghost_until") and player.hp > 0
+
+
+# A ghost whose time is up drops out like anyone else, with its own stats back.
+func _vanish(player: Dictionary) -> void:
+	for key in player.ghost_stats:
+		player[key] = player.ghost_stats[key]
+	player.hp = 0
+	_say(player, "幽霊が消滅")
+	_eliminate(player)
+
+
+func _eliminate(player: Dictionary) -> void:
+	var data = _zone(player)
+	for item in [["pack", player.packs], ["gold", player.gold]]:
+		if item[1] > 0:
+			_drop_loot(data, player.pos, item[0], item[1])
+	for gear_id in player.bag:
+		_drop_loot(data, player.pos, "gear", 1, gear_id)
+	for slot in ["weapon", "armor"]:
+		if Catalog.gear(player[slot]).tier > 0:
+			_drop_loot(data, player.pos, "gear", 1, player[slot])
+	player.bag = []
+	player.weapon = Catalog.START_WEAPON
+	player.armor = Catalog.START_ARMOR
+	player.packs = 0
+	player.gold = 0
+	_say(player, "脱落")
+	for other in players:
+		if other.id != player.id:
+			_log(other, "%sが脱落" % names[player.id], player.id)
 
 
 func _alive_count() -> int:

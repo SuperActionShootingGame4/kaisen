@@ -40,7 +40,7 @@ const MAX_SP = 10
 const SP_INTERVAL = 2
 # Each player is given one of these at random when the match begins, and uses it with X.
 # A skill that would do nothing, for want of a target or of room, costs no SP.
-const SKILL_IDS = ["whirl", "aid", "dash", "snipe", "scan", "guard", "hack"]
+const SKILL_IDS = ["whirl", "aid", "dash", "snipe", "scan", "guard", "hack", "ghost", "bomb"]
 const SKILLS = {
 	"whirl": {"name": "回転斬り", "sp": 6, "attack": true,
 		"desc": "周囲8マスの相手すべてに通常攻撃"},
@@ -55,7 +55,20 @@ const SKILLS = {
 	"guard": {"name": "鉄壁", "sp": 4, "attack": false,
 		"desc": "3ターンのあいだ被ダメージ半減"},
 	"hack": {"name": "ハック", "sp": 4, "attack": true,
-		"desc": "正面の機械・電脳の敵にハック攻撃"}}
+		"desc": "正面の機械・電脳の敵にハック攻撃"},
+	# Passive: it cannot be used with X, and works by itself when the player is eliminated.
+	"ghost": {"name": "ゴースト化", "sp": 0, "attack": false, "passive": true,
+		"desc": "脱落すると幽霊になり50ターン行動できる"},
+	"bomb": {"name": "自爆", "sp": 0, "attack": false, "passive": true,
+		"desc": "脱落すると半径5マスのプレイヤーに999ダメージ"}}
+# The bomb skill's blast reaches players within BLAST_RADIUS steps (across plus down) whom no wall hides.
+const BLAST_RADIUS = 5
+const BLAST_DAMAGE = 999
+# A ghost has GHOST_HP, every stat at GHOST_STAT and no damage from normal attacks, and vanishes after GHOST_TURNS.
+const GHOST_TURNS = 50
+const GHOST_HP = 666
+const GHOST_STAT = 255
+const STAT_KEYS = ["str", "int", "con", "wil", "agi", "dex", "luck", "per"]
 const SNIPE_RANGE = 6
 const DASH_STEPS = 3
 const SCAN_RADIUS = 5
