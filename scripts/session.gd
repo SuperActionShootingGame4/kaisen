@@ -10,7 +10,7 @@ const DEFAULT_PORT = 24636
 
 const CHAT_LIMIT = 64
 const NAME_LIMIT = 16
-const PROFILE_PATH = "user://player.cfg"
+const ProfileStore = preload("res://scripts/profile_store.gd")
 var _preferred_character = -1
 var _requested_character = -1
 var player_name = ""
@@ -82,29 +82,19 @@ static func clean_name(value: String) -> String:
 
 
 func load_profile() -> void:
-	var profile = ConfigFile.new()
-	if profile.load(PROFILE_PATH) != OK:
+	var profile = ProfileStore.read_profile()
+	if profile.empty():
 		return
-	monochrome = profile.get_value("display", "monochrome", false) == true
-	var nickname = profile.get_value("player", "name", "")
-	if typeof(nickname) == TYPE_STRING:
-		player_name = clean_name(nickname)
-	var key = profile.get_value("player", "character", "")
-	for id in range(MatchGame.Catalog.CHARACTERS.size()):
-		if typeof(key) == TYPE_STRING and MatchGame.Catalog.CHARACTERS[id][1] == key:
-			_assign_character(0, id)
-			_preferred_character = id
-			break
+	monochrome = profile.monochrome
+	if typeof(profile.nickname) == TYPE_STRING:
+		player_name = clean_name(profile.nickname)
+	if profile.character >= 0:
+		_assign_character(0, profile.character)
+		_preferred_character = profile.character
 
 
 func _save_profile() -> void:
-	var profile = ConfigFile.new()
-	profile.set_value("player", "name", player_name)
-	profile.set_value("display", "monochrome", monochrome)
-	if _preferred_character >= 0:
-		profile.set_value("player", "character", MatchGame.Catalog.CHARACTERS[_preferred_character][1])
-	if profile.save(PROFILE_PATH) != OK:
-		push_warning("プレイヤー設定を保存できませんでした")
+	ProfileStore.write_profile(player_name, monochrome, _preferred_character)
 
 
 func set_player_name(value: String) -> void:
