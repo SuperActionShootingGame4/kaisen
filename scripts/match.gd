@@ -817,24 +817,21 @@ func _skill_targets(player: Dictionary, data: Dictionary, direction: Vector2) ->
 			var pos = player.pos + step
 			if Catalog.reaches(data.cells, player.pos, pos, 1) and _has_target(player, data, pos):
 				tiles.append(pos)
-	elif player.skill == "hack":
-		# The nearest machine or program straight ahead, within the weapon's reach.
-		var reach = Catalog.gear(player.weapon).range
+	elif player.skill in ["hack", "snipe"]:
+		var hacking = player.skill == "hack"
+		var reach = Catalog.gear(player.weapon).range if hacking else Catalog.SNIPE_RANGE
 		for distance in range(1, reach + 1):
 			var pos = player.pos + direction * distance
 			if not Catalog.reaches(data.cells, player.pos, pos, reach) \
 					or not Dungeon.visible(data.cells, player.pos, pos, _sight(player)):
 				break
-			var enemy = _enemy_at(data, pos)
-			if not enemy.empty():
+			if hacking:
+				# A living enemy blocks the ray even though it cannot be hacked.
+				var enemy = _enemy_at(data, pos)
+				if enemy.empty():
+					continue
 				if Book.info(enemy.kind).type != "生":
 					tiles.append(pos)
-				break
-	elif player.skill == "snipe":
-		for distance in range(1, Catalog.SNIPE_RANGE + 1):
-			var pos = player.pos + direction * distance
-			if not Catalog.reaches(data.cells, player.pos, pos, Catalog.SNIPE_RANGE) \
-					or not Dungeon.visible(data.cells, player.pos, pos, _sight(player)):
 				break
 			if _has_target(player, data, pos):
 				tiles.append(pos)

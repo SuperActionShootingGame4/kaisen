@@ -82,6 +82,9 @@ func _init():
 	use(s[0], s[1], Vector2(1, 1))
 	assert(near.hp < 1000 and far.hp == 1000)
 
+	s[2].cells.erase(Vector2(4, 4))
+	assert(s[0]._skill_targets(s[1], s[2], Vector2.ONE).empty())
+
 	# Aid heals 30% of max HP, at least 3, and never at full HP.
 	s = setup("aid")
 	use(s[0], s[1])
@@ -121,6 +124,10 @@ func _init():
 	s = setup("hack")
 	var rat = enemy(s[2], 305, Vector2(4, 3))
 	rat.kind = 2
+	s[1].weapon = "pistol"
+	var behind = enemy(s[2], 307, Vector2(5, 3))
+	behind.kind = 1
+	assert(s[0]._skill_targets(s[1], s[2], Vector2.RIGHT).empty())
 	use(s[0], s[1])
 	assert(s[1].sp == Catalog.MAX_SP and rat.hp == 1000)
 	s = setup("hack")
