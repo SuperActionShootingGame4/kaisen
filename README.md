@@ -70,8 +70,10 @@ PCでタップや長押しの動作を確認するには `godot3 --path . --touc
 
 ## プレイヤーのドット絵
 
-`assets/players/*.png` は14×14ドットのコマを並べたシートです。左の4列（下・右・上・左）が手描きで、右の4列（右下・右上・左上・左下）は `tools/diagonal_players.gd` が手描きの列から作ります。手描きの列を直したら、次のコマンドで斜めの列を作り直します。
+プレイヤーの絵は敵と同じ方式で、立体モデルから描き出した16×16ドットの文字データです。見た目は `scripts/player_designs.gd` にキャラごとのパーツと色で設計し、待機・歩行・攻撃・疲労・被弾の10コマのポーズは `scripts/player_model.gd` に定義しています。デザインやポーズを直したら、次のコマンドで `scripts/player_sprites.gd` を作り直します（手で編集しないでください）。
 
 ```sh
-godot3 --path . -s tools/diagonal_players.gd --no-window
+godot3 --path . --no-window -s tests/render_players.gd
+# 確認用の一覧画像も出す場合（--only=名前 で一部のキャラ、--poses=0,4 で一部のポーズだけ）
+godot3 --path . --no-window -s tests/render_players.gd --sheet=/tmp/players.png
 ```

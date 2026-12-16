@@ -44,17 +44,13 @@ const PLAYER_COLORS = [Color("#ff6161"), Color("#8eaaff"), Color("#6fdc6f"), Col
 	Color("#ff4f8f"), Color("#e8e8e8"), Color("#c8c85a"), Color("#e0c4ff")]
 # Above this many players, the lists switch to two compact columns.
 const FULL_ROWS = 4
-const PLAYER_SPRITE_SIZE = 14
+const PLAYER_SPRITE_SIZE = 16
 # The roguelike keys: hjkl for the straight steps, yubn for the diagonal ones; the keypad as well.
 const STEP_KEYS = {KEY_K: Vector2.UP, KEY_J: Vector2.DOWN, KEY_H: Vector2.LEFT, KEY_L: Vector2.RIGHT,
 	KEY_Y: Vector2(-1, -1), KEY_U: Vector2(1, -1), KEY_B: Vector2(-1, 1), KEY_N: Vector2(1, 1),
 	KEY_KP_8: Vector2.UP, KEY_KP_2: Vector2.DOWN, KEY_KP_4: Vector2.LEFT, KEY_KP_6: Vector2.RIGHT,
 	KEY_KP_7: Vector2(-1, -1), KEY_KP_9: Vector2(1, -1), KEY_KP_1: Vector2(-1, 1), KEY_KP_3: Vector2(1, 1)}
-# Sprite sheet columns: the four straight views drawn by hand, then the diagonal views that
-# tools/diagonal_players.gd makes from them.
-const PLAYER_FACINGS = [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT,
-	Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1), Vector2(-1, 1)]
-# Sprite sheet rows, shared by all eight facing columns.
+# Player animation frames, the same for all eight facings (see scripts/player_model.gd).
 enum Pose { IDLE, STEP_A, STEP_B, WINDUP, STRIKE, FOLLOW_THROUGH, BREATHE, TIRED, PANT, HIT }
 const PLAYER_ATTACK_SECONDS = 0.34
 const WALK_MOTION_SECONDS = 0.28
@@ -506,7 +502,7 @@ func _draw_menu() -> void:
 		var slot = session.lobby.slot if online else 0
 		var id = _menu_characters()[slot]
 		_button(Rect2(659, 244, 323, 40), "", "characters", choosing_character)
-		_draw_character(self, id, Rect2(668, 250, 28, 28), Vector2.DOWN, Pose.IDLE)
+		_draw_character(self, id, Rect2(668, 250, 32, 32), Vector2.DOWN, Pose.IDLE)
 		_label(Vector2(702, 271), ("閉じる" if choosing_character else "キャラ選択") + "  /  " + Catalog.CHARACTERS[id][0], 17, BG if choosing_character else TEXT)
 		if choosing_character:
 			_draw_characters(slot, online)
@@ -662,7 +658,7 @@ func _draw_characters(slot: int, online: bool) -> void:
 		var facing = Vector2.DOWN
 		if mine:
 			facing = SPIN_FACINGS[(OS.get_ticks_msec() / SPIN_STEP_MS) % SPIN_FACINGS.size()]
-		_draw_character(self, id, Rect2(at + Vector2(47, 7), Vector2(56, 56)), facing, Pose.IDLE)
+		_draw_character(self, id, Rect2(at + Vector2(43, 4), Vector2(64, 64)), facing, Pose.IDLE)
 		if owner >= 0 and (mine or taken or not online or session.lobby.cpu[owner]):
 			_label(at + Vector2(7, 22), "P%d" % (owner + 1) if mine or taken else "CPU", 15, BG if mine and not locked else PLAYER_COLORS[owner], true)
 		var title = Catalog.CHARACTERS[id][0]
@@ -1358,20 +1354,7 @@ func _draw_results() -> void:
 
 func _load_player_sprites() -> void:
 	for character in Catalog.CHARACTERS:
-		var path = "res://assets/players/%s.png" % character[1]
-		var texture: Texture
-		if ResourceLoader.exists(path, "Texture"):
-			texture = load(path)
-			texture.flags = 0
-		else:
-			# The command-line launcher also supports a checkout before editor import.
-			var image = Image.new()
-			if image.load(path) != OK:
-				push_error("Could not load player sprite: " + path)
-			else:
-				texture = ImageTexture.new()
-				texture.create_from_image(image, 0)
-		player_sprites.append(texture)
+		player_sprites.append(PixelArt.player_views(character[1]))
 
 
 func _draw_player_sprite(canvas: CanvasItem, slot: int, position: Vector2, scale: int,
@@ -1390,17 +1373,7 @@ static func _view(facing: Vector2) -> Vector2:
 
 func _draw_character(canvas: CanvasItem, id: int, bounds: Rect2, facing: Vector2, frame: int,
 		tint: Color = Color.white) -> void:
-	var texture = player_sprites[id]
-	if texture != null:
-		var column = PLAYER_FACINGS.find(_view(facing))
-		# A sheet without the diagonal columns falls back to the side view.
-		if column * PLAYER_SPRITE_SIZE >= texture.get_width():
-			column = PLAYER_FACINGS.find(Vector2(_view(facing).x, 0))
-		var source = Rect2(Vector2(column, frame) * PLAYER_SPRITE_SIZE,
-			Vector2(PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE))
-		canvas.draw_texture_rect_region(texture, bounds, source, tint)
-	else:
-		canvas.draw_rect(bounds, MUTED, false)
+	canvas.draw_texture_rect(player_sprites[id][_view(facing)][frame], bounds, false, tint)
 
 
 func _create_map() -> void:

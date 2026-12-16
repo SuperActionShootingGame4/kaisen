@@ -18,13 +18,14 @@ const GLOW_KEYS = ["e", "g", "w"]
 const GROUND = 14.5
 
 
-# Rows of keys for one view: "." is empty and "k" is the outline.
-static func render(design: Dictionary, view: String) -> Array:
+# Rows of keys for one view: "." is empty and "k" is the outline. A pose moves the parts of a
+# "human" design (see expand); enemies are drawn without one.
+static func render(design: Dictionary, view: String, pose: Dictionary = {}) -> Array:
 	var angle = deg2rad(VIEWS[view])
 	var elevation = deg2rad(ELEVATION)
 	var down = Vector3(0, -sin(elevation), -cos(elevation))
 	var screen_up = Vector3(0, cos(elevation), -sin(elevation))
-	var parts = expand(design)
+	var parts = expand(design, pose)
 	var keys = []
 	var depth = []
 	var owner = []
@@ -82,28 +83,68 @@ static func _sample(parts: Array, u: int, v: int, angle: float, down: Vector3, s
 
 # A design with "human" gets a person's body before its own parts: legs, torso, arms, hands, head and eyes.
 # Keys of "human": skin, top, legs, shoes and arms (materials; arms default to top, shoes to legs),
-# width and height (scales), eyes (a glow key, or "" for none). The head center is (0, 10.4 * height, 0.2).
-static func expand(design: Dictionary) -> Array:
+# width and height (scales), head (scale of the head alone, for big-headed characters) and eyes
+# (a glow key, or "" for none). The head center is (0, head_y, 0.2); see head_y.
+#
+# A part may name what it is attached to as a fifth item: "head", "body", "arm_l", "arm_r", "leg_l",
+# "leg_r" or "root". Without one, a part at or above the neck follows the head and any other the body.
+# "_l" is the character's left (+x), "_r" its right (-x).
+# A pose moves those groups. Keys: bob (y of the body, arms and head), lean (z of the head; the body
+# leans half as far), nod (extra y of the head), and arm_l, arm_r, leg_l, leg_r as [dz, dy] offsets.
+static func expand(design: Dictionary, pose: Dictionary = {}) -> Array:
 	if not design.has("human"):
 		return design.parts
 	var body = design.human
 	var w = body.get("width", 1.0)
 	var h = body.get("height", 1.0)
+	var s = body.get("head", 1.0)
 	var top = body.top
 	var arms = body.get("arms", top)
 	var parts = []
 	for side in [1, -1]:
-		parts.append(["box", [side * 1.3 * w, 0.5, 0.4], [1.0 * w, 0.5, 1.3], body.get("shoes", body.legs)])
-		parts.append(["cyly", [side * 1.3 * w, 2.6 * h, 0], [1.05 * w, 2.1 * h, 1.05], body.legs])
-		parts.append(["cyly", [side * 3.7 * w, 6.2 * h, 0], [0.9, 2.2 * h, 0.9], arms])
-		parts.append(["ball", [side * 3.7 * w, 3.7 * h, 0.3], [0.85, 0.85, 0.85], body.skin])
-	parts.append(["box", [0, 6.4 * h, 0], [2.8 * w, 2.2 * h, 1.7], top])
-	parts.append(["ball", [0, 10.4 * h, 0.2], [2.4, 2.4, 2.3], body.skin])
+		var leg = "leg_l" if side == 1 else "leg_r"
+		var arm = "arm_l" if side == 1 else "arm_r"
+		parts.append(["box", [side * 1.3 * w, 0.5, 0.4], [1.0 * w, 0.5, 1.3], body.get("shoes", body.legs), leg])
+		parts.append(["cyly", [side * 1.3 * w, 2.6 * h, 0], [1.05 * w, 2.1 * h, 1.05], body.legs, leg])
+		parts.append(["cyly", [side * 3.7 * w, 6.2 * h, 0], [0.9, 2.2 * h, 0.9], arms, arm])
+		parts.append(["ball", [side * 3.7 * w, 3.7 * h, 0.3], [0.85, 0.85, 0.85], body.skin, arm])
+	parts.append(["box", [0, 6.4 * h, 0], [2.8 * w, 2.2 * h, 1.7], top, "body"])
+	var head = head_y(body)
+	parts.append(["ball", [0, head, 0.2], [2.4 * s, 2.4 * s, 2.3 * s], body.skin, "head"])
 	var eyes = body.get("eyes", "w")
 	if eyes != "":
 		for side in [1, -1]:
-			parts.append(["box", [side * 0.9, 10.6 * h, 2.4], [0.35, 0.45, 0.2], eyes])
-	return parts + design.get("parts", [])
+			parts.append(["box", [side * 0.9 * s, head + 0.2 * h, 0.2 + 2.2 * s], [0.35, 0.45, 0.2], eyes, "head"])
+	parts += design.get("parts", [])
+	if pose.empty():
+		return parts
+	var neck = 8.6 * h
+	var posed = []
+	for part in parts:
+		var anchor = part[4] if part.size() > 4 else ("head" if part[1][1] >= neck else "body")
+		var shift = _pose_shift(pose, anchor)
+		posed.append([part[0], [part[1][0], part[1][1] + shift.y, part[1][2] + shift.z], part[2], part[3]])
+	return posed
+
+
+# Height of the head center of a "human" body.
+static func head_y(body: Dictionary) -> float:
+	return 10.4 * body.get("height", 1.0) + 1.6 * (body.get("head", 1.0) - 1.0)
+
+
+static func _pose_shift(pose: Dictionary, anchor: String) -> Vector3:
+	if anchor == "root":
+		return Vector3.ZERO
+	if anchor.begins_with("leg"):
+		var leg = pose.get(anchor, [0, 0])
+		return Vector3(0, leg[1], leg[0])
+	var shift = Vector3(0, pose.get("bob", 0.0), pose.get("lean", 0.0) * 0.5)
+	if anchor == "head":
+		shift += Vector3(0, pose.get("nod", 0.0), pose.get("lean", 0.0) * 0.5)
+	elif anchor.begins_with("arm"):
+		var arm = pose.get(anchor, [0, 0])
+		shift += Vector3(0, arm[1], arm[0])
+	return shift
 
 
 static func _to_model(world: Vector3, angle: float) -> Vector3:

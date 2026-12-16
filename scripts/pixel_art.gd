@@ -9,6 +9,7 @@ const OUTLINE = "#160f1f"
 const EnemyArt = preload("res://scripts/enemy_art.gd")
 const EnemyModel = preload("res://scripts/enemy_model.gd")
 const EnemySprites = preload("res://scripts/enemy_sprites.gd")
+const PlayerSprites = preload("res://scripts/player_sprites.gd")
 
 const LIGHT_ARMOR = [
 	"......",
@@ -376,8 +377,32 @@ static func enemy_views(kind: int) -> Dictionary:
 	for key in ["e", "g", "w"]:
 		if sprite.palette.has(key):
 			attack[key] = "#" + Color(sprite.palette[key]).lightened(0.45).to_html(false)
-	var views = sprite.views
-	var rows_by_facing = {
+	var rows_by_facing = _facings(sprite.views)
+	var result = {}
+	for facing in rows_by_facing:
+		var spec = {"rows": rows_by_facing[facing], "palette": sprite.palette}
+		result[facing] = [build(spec), build(spec, attack), build(spec, {}, true)]
+	return result
+
+
+# Player frames for each of the eight facings: {Vector2 direction: [one texture per pose]}, poses in the
+# order of main.gd's Pose enum. name is the character's file name in Catalog.CHARACTERS.
+static func player_views(name: String) -> Dictionary:
+	var sprite = PlayerSprites.SPRITES[name]
+	var result = {}
+	for frame in sprite.frames:
+		var rows_by_facing = _facings(frame)
+		for facing in rows_by_facing:
+			if not result.has(facing):
+				result[facing] = []
+			result[facing].append(build({"rows": rows_by_facing[facing], "palette": sprite.palette}))
+	return result
+
+
+# Rows for the eight facings from the five rendered views (in EnemyModel.VIEW_ORDER): the views face
+# screen right, and the left-hand ones are their mirrors.
+static func _facings(views: Array) -> Dictionary:
+	return {
 		Vector2.DOWN: views[EnemyModel.VIEW_ORDER.find("front")],
 		Vector2.UP: views[EnemyModel.VIEW_ORDER.find("back")],
 		Vector2.RIGHT: views[EnemyModel.VIEW_ORDER.find("right")],
@@ -386,11 +411,6 @@ static func enemy_views(kind: int) -> Dictionary:
 		Vector2(1, -1): views[EnemyModel.VIEW_ORDER.find("back_right")],
 		Vector2(-1, -1): EnemyModel.mirror(views[EnemyModel.VIEW_ORDER.find("back_right")]),
 		Vector2(-1, 1): EnemyModel.mirror(views[EnemyModel.VIEW_ORDER.find("front_right")])}
-	var result = {}
-	for facing in rows_by_facing:
-		var spec = {"rows": rows_by_facing[facing], "palette": sprite.palette}
-		result[facing] = [build(spec), build(spec, attack), build(spec, {}, true)]
-	return result
 
 
 static func icon(id: String) -> ImageTexture:
