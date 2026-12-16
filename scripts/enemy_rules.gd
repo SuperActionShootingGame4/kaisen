@@ -473,12 +473,30 @@ func strike(e,p,mult = 1.0, guaranteed = false):
 	wound(p,amount,("会心！" if critical else "") + info.name)
 	if not live(p):
 		return
+	_apply_hit_effect(e, p, critical, info)
+
+
+const HIT_STATUS = {
+	5: ["spam", 2],
+	37: ["weapon", 1],
+	81: ["cold", 2],
+	84: ["熱", 3],
+	121: ["weak", 2],
+	136: ["noheal", 2],
+	139: ["ignite", 3],
+}
+
+
+func _apply_hit_effect(e, p, critical, info):
+	var k = e.kind
+	if HIT_STATUS.has(k):
+		var status = HIT_STATUS[k]
+		effect(p, status[0], status[1])
+		return
 	match k:
 		1,26:
 			if chance(20):
 				effect(p,"stun")
-		5:
-			effect(p,"spam",2)
 		6,13,33,65,115,206:
 			bind_player(p,2 if k in [13,65,206] else 1)
 		9:
@@ -505,8 +523,6 @@ func strike(e,p,mult = 1.0, guaranteed = false):
 						effect(p,"熱",2)
 				else:
 					effect(p,"charm" if k == 51 else "peace")
-		37:
-			effect(p,"weapon")
 		44:
 			p.gold -= int(p.gold/10)
 		46:
@@ -535,10 +551,6 @@ func strike(e,p,mult = 1.0, guaranteed = false):
 		80,220:
 			effect(p,"emp",2)
 			p.hp = min(p.hp,g._max_hp(p))
-		81:
-			effect(p,"cold",2)
-		84:
-			effect(p,"熱",3)
 		92:
 			if fear(p) and not p.bag.empty():
 				g._drop_loot(d,p.pos,"gear",1,p.bag.pop_back())
@@ -557,15 +569,9 @@ func strike(e,p,mult = 1.0, guaranteed = false):
 				p.venom = p.get("venom",0)+1
 			if k == 119:
 				fear(p)
-		121:
-			effect(p,"weak",2)
 		127:
 			bind_player(p,2)
 			effect(p,"消化",3)
-		136:
-			effect(p,"noheal",2)
-		139:
-			effect(p,"ignite",3)
 		141:
 			if not p.bag.empty():
 				e.taken = e.get("taken",[]) + [p.bag.pop_back()]
@@ -658,11 +664,23 @@ func alert(e,p,kind = 0):
 				break
 
 
+const SPECIAL_STATUS = {
+	17: ["noise", 2],
+	27: ["paper", 1],
+	213: ["no_shot", 3],
+	232: ["curse", 2],
+}
+
+
 func special(e,p,dist):
 	var k = e.kind
 	var pulse = e.age%3 == 1
 	var first = not e.has("engaged")
 	e.engaged = true
+	if SPECIAL_STATUS.has(k):
+		var status = SPECIAL_STATUS[k]
+		effect(p, status[0], status[1])
+		return false
 	match k:
 		2,109:
 			alert(e,p,k)
@@ -676,10 +694,6 @@ func special(e,p,dist):
 		16:
 			if first and fear(p):
 				effect(p,"weak_atk",3)
-		17:
-			effect(p,"noise",2)
-		27:
-			effect(p,"paper")
 		28:
 			if dist == 1:
 				effect(p,"blind")
@@ -694,12 +708,7 @@ func special(e,p,dist):
 				spawn(e,26,1)
 		42:
 			if pulse:
-				for t in d.traps.duplicate():
-					if D.distance(t.pos,e.pos)<=6:
-						t.revealed = true
-						for victim in party:
-							if live(victim) and D.distance(t.pos,victim.pos)<=1:
-								g._spring(victim,d,t)
+				_trigger_traps(e)
 		50,150:
 			if first or (k == 150 and pulse):
 				spawn(e,26 if k==50 else 133,2-guards(e))
@@ -710,18 +719,7 @@ func special(e,p,dist):
 			if pulse:
 				area(e.pos,"毒",3,3)
 		64,104,185:
-			for dead in d.enemies:
-				if dead.hp>0 or dead.gate or dead.has("recycled"):
-					continue
-				if k != 185 and Book.DATA[dead.kind][1] != ("機" if k==64 else "生"):
-					continue
-				dead.recycled = true
-				if k == 64:
-					e.hp = min(e.max_hp,e.hp+20)
-				else:
-					revive(dead,1.0 if k==185 else 0.5)
-				if k != 185:
-					break
+			_recycle(e)
 		68:
 			if dist == 1:
 				effect(p,"drain")
@@ -740,15 +738,7 @@ func special(e,p,dist):
 					ally.hp = min(ally.max_hp,ally.hp+20)
 					break
 		85,208:
-			if k == 208:
-				for ally in allies(e,6):
-					var dest = nearby(e.pos)
-					if dest != null:
-						ally.pos = dest
-			for victim in party:
-				if live(victim) and D.distance(victim.pos,e.pos)<=(2 if k==85 else 6):
-					push(victim,g._unit(e.pos-victim.pos),5,false)
-					effect(victim,"gravity")
+			_gravity(e)
 		89:
 			if dist<=3:
 				effect(p,"smoke")
@@ -816,16 +806,12 @@ func special(e,p,dist):
 				spawn(e,181,1)
 		210:
 			p.erosion = min(100,p.get("erosion",0)+1)
-		213:
-			effect(p,"no_shot",3)
 		219:
 			if pulse:
 				reshape(e)
 		228:
 			if e.age%4 == 0:
 				effect(p,"stun")
-		232:
-			effect(p,"curse",2)
 		234:
 			if dist == 1:
 				p.wear += 1
@@ -849,6 +835,44 @@ func special(e,p,dist):
 				spawn(e,236,4)
 				effect(p,"reset",3)
 	return false
+
+
+func _recycle(e):
+	var k = e.kind
+	for dead in d.enemies:
+		if dead.hp>0 or dead.gate or dead.has("recycled"):
+			continue
+		if k != 185 and Book.DATA[dead.kind][1] != ("機" if k==64 else "生"):
+			continue
+		dead.recycled = true
+		if k == 64:
+			e.hp = min(e.max_hp,e.hp+20)
+		else:
+			revive(dead,1.0 if k==185 else 0.5)
+		if k != 185:
+			break
+
+
+func _gravity(e):
+	var k = e.kind
+	if k == 208:
+		for ally in allies(e,6):
+			var dest = nearby(e.pos)
+			if dest != null:
+				ally.pos = dest
+	for victim in party:
+		if live(victim) and D.distance(victim.pos,e.pos)<=(2 if k==85 else 6):
+			push(victim,g._unit(e.pos-victim.pos),5,false)
+			effect(victim,"gravity")
+
+
+func _trigger_traps(e):
+	for t in d.traps.duplicate():
+		if D.distance(t.pos,e.pos)<=6:
+			t.revealed = true
+			for victim in party:
+				if live(victim) and D.distance(t.pos,victim.pos)<=1:
+					g._spring(victim,d,t)
 
 
 func interior(pos):

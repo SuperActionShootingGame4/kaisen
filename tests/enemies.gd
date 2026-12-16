@@ -76,6 +76,13 @@ func test_skills(game,p):
 	var d = game._zone(p)
 	d.areas = []
 	var rules = Rules.new(game,d)
+	var victim = p.duplicate(true)
+	var caster = Catalog.enemy(17, 17, 99, Vector2(11,10))
+	assert(not rules.special(caster, victim, 1))
+	assert(caster.engaged and victim.effects.noise == game.turn + 2)
+	caster.kind = 213
+	assert(not rules.special(caster, victim, 1))
+	assert(victim.effects.no_shot == game.turn + 3)
 	var a = Catalog.enemy(254,254,100,Vector2(15,15))
 	var b = Catalog.enemy(254,254,101,Vector2(16,15))
 	a.gate = true
