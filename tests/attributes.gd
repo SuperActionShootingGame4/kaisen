@@ -33,6 +33,17 @@ func _init():
 	assert(view.atk == 2 and view.max_hp == 10 and view.price == 8)
 	assert(view.accuracy == 82 and view.critical == 20 and view.weight == 2 and view.capacity == 15)
 
+	var attacker = player.duplicate(true)
+	attacker.str = 12
+	attacker.level = 4
+	assert(game._attack_power(attacker) == 6)
+	attacker.effects.emp = game.turn
+	assert(game._attack_power(attacker) == 4)
+	attacker.weapon = "pistol"
+	assert(game._attack_power(attacker) == 1)
+	attacker.effects.clear()
+	assert(game._attack_power(attacker) == 3)
+
 	# Force the two initiative outcomes without relying on a particular RNG seed.
 	game.rotation = [0, 1]
 	player.agi = 0

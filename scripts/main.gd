@@ -1159,7 +1159,7 @@ func _gear_comparison(id: String) -> Array:
 		var value = item[stat[1]]
 		var equipped = current[stat[1]]
 		if stat[1] == "atk":
-			value += Catalog.level_atk(state.level) + (0 if item.fx == "shot" else state.melee)
+			value += Catalog.weapon_bonus(item, state.level, state.melee)
 			equipped = state.atk
 		var change = value - equipped
 		var text = "%s%d" % [stat[0], value]

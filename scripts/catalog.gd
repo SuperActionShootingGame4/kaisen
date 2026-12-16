@@ -261,6 +261,10 @@ static func level_atk(level: int) -> int:
 	return int((level - 1) / LEVELS_PER_ATK)
 
 
+static func weapon_bonus(weapon: Dictionary, level: int, melee: int) -> int:
+	return level_atk(level) + (0 if weapon.fx == "shot" else melee)
+
+
 static func reaches(cells: Dictionary, from: Vector2, to: Vector2, reach: int) -> bool:
 	if from == to:
 		return true

@@ -399,7 +399,7 @@ func _max_hp(player: Dictionary) -> int:
 func _attack_power(player: Dictionary) -> int:
 	var weapon = Catalog.gear(player.weapon)
 	var base = 0 if Rules.has(player,"weapon",turn) or Rules.has(player,"emp",turn) else weapon.atk
-	var power = base + Catalog.level_atk(player.level) + (0 if weapon.fx == "shot" else _melee_bonus(player))
+	var power = base + Catalog.weapon_bonus(weapon, player.level, _melee_bonus(player))
 	return int(max(1,power-player.wear-(2 if Rules.has(player,"weak_atk",turn) else 0)))
 
 
