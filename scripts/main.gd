@@ -45,11 +45,7 @@ const PLAYER_COLORS = [Color("#ff6161"), Color("#8eaaff"), Color("#6fdc6f"), Col
 # Above this many players, the lists switch to two compact columns.
 const FULL_ROWS = 4
 const PLAYER_SPRITE_SIZE = 16
-# The roguelike keys: hjkl for the straight steps, yubn for the diagonal ones; the keypad as well.
-const STEP_KEYS = {KEY_K: Vector2.UP, KEY_J: Vector2.DOWN, KEY_H: Vector2.LEFT, KEY_L: Vector2.RIGHT,
-	KEY_Y: Vector2(-1, -1), KEY_U: Vector2(1, -1), KEY_B: Vector2(-1, 1), KEY_N: Vector2(1, 1),
-	KEY_KP_8: Vector2.UP, KEY_KP_2: Vector2.DOWN, KEY_KP_4: Vector2.LEFT, KEY_KP_6: Vector2.RIGHT,
-	KEY_KP_7: Vector2(-1, -1), KEY_KP_9: Vector2(1, -1), KEY_KP_1: Vector2(-1, 1), KEY_KP_3: Vector2(1, 1)}
+const Controls = preload("res://scripts/input_handler.gd")
 const ActorAnimation = preload("res://scripts/actor_animation.gd")
 # A step key or D-pad button held at least this long keeps walking, one step each turn.
 const HOLD_REPEAT_MS = 300
@@ -87,9 +83,7 @@ const SOLO_DEPTH_TOP = 428
 const LOBBY_DEPTH_TOP = 380
 const MAX_CANDIDATES = 10
 const Layout = preload("res://scripts/ui_layout.gd")
-const LONG_PRESS_MS = 350
 const LEAVE_CONFIRM_MS = 3000
-const NOWHERE = Vector2(-9999, -9999)
 const BAG_ROW = Vector2(64, 340)
 const BAG_ROW_STEP = 66
 # Reads the finished frame, sorts its brightness into four shades and paints them in the greens of an
@@ -294,10 +288,10 @@ func _layout_screen() -> void:
 
 func _update_pointer(playing: bool) -> void:
 	# A finger only points at something while it is down.
-	pointer = get_local_mouse_position() if not touch or Input.is_mouse_button_pressed(BUTTON_LEFT) else NOWHERE
+	pointer = get_local_mouse_position() if not touch or Input.is_mouse_button_pressed(BUTTON_LEFT) else Controls.NOWHERE
 	if not playing or equip_open:
 		target_info = []
-	elif not touch or (pressed_at > 0 and OS.get_ticks_msec() - pressed_at >= LONG_PRESS_MS):
+	elif not touch or (pressed_at > 0 and OS.get_ticks_msec() - pressed_at >= Controls.LONG_PRESS_MS):
 		target_info = _hover_info(_mouse_tile())
 
 
@@ -1975,56 +1969,8 @@ func _sync_board() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _server_only or session == null:
-		return
-	if event is InputEventKey and not event.pressed and not held_by_pointer and held_step != Vector2.ZERO \
-			and event.scancode == held_key:
-		held_step = Vector2.ZERO
-	if event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_F2:
-		get_tree().set_input_as_handled()
-		_toggle_monochrome()
-		return
-	if chat_panel.visible:
-		if event is InputEventKey and event.pressed and event.scancode == KEY_ESCAPE:
-			_close_chat()
-			get_tree().set_input_as_handled()
-		return
-	if event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_C:
-		if not state.empty() and not state.finished:
-			get_tree().set_input_as_handled()
-			_open_chat()
-		return
-	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT:
-		pointer = get_local_mouse_position()
-		if event.pressed:
-			_press()
-		elif held_by_pointer or touch:
-			if held_by_pointer:
-				held_step = Vector2.ZERO
-				held_by_pointer = false
-			# A short touch acts when the finger leaves; a longer one only showed information.
-			if pressed_at > 0 and OS.get_ticks_msec() - pressed_at < LONG_PRESS_MS:
-				_tap_board()
-			pressed_at = 0
-			if touch:
-				pointer = NOWHERE
-	elif event is InputEventKey and event.pressed and not event.echo:
-		if state.empty() or state.finished or state.hp <= 0:
-			return
-		if event.scancode == KEY_E or (event.scancode == KEY_ESCAPE and equip_open):
-			_toggle_equipment()
-		elif event.scancode in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SPACE]:
-			_command(OS.get_scancode_string(event.scancode).to_upper())
-		elif not equip_open and STEP_KEYS.has(event.scancode):
-			held_by_pointer = false
-			held_step = STEP_KEYS[event.scancode]
-			_start_hold()
-			held_key = event.scancode
-			_step(held_step)
-		elif not equip_open and event.scancode == KEY_Z:
-			_attack_forward()
-		elif not equip_open and event.scancode == KEY_X:
-			_use_skill()
+	if not _server_only and session != null:
+		Controls.handle(self, event)
 
 
 func _step(direction: Vector2) -> void:
@@ -2084,21 +2030,7 @@ func _targets_in_reach() -> Array:
 
 
 func _press() -> void:
-	pressed_at = 0
-	target_info = []
-	for button in actions:
-		if button.bounds.has_point(pointer):
-			_on_button(button.intent)
-			get_tree().set_input_as_handled()
-			return
-	if not state.empty() and not state.finished and state.hp > 0:
-		if not candidates.empty() and _candidate_bounds().has_point(pointer):
-			return
-		candidates.clear()
-		if touch:
-			pressed_at = OS.get_ticks_msec()
-		else:
-			_tap_board()
+	Controls.press(self)
 
 
 func _tap_board() -> void:
