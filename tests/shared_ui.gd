@@ -1,6 +1,7 @@
 # Run with godot3 --path . -s tests/shared_ui.gd, then repeat with --touch.
 extends SceneTree
 
+const Layout = preload("res://scripts/ui_layout.gd")
 var ui
 
 func _init():
@@ -29,6 +30,15 @@ func click(intent):
 
 
 func run():
+	var size = Vector2(572, 572)
+	assert(Layout.board_origin(Layout.GAME_SIZE, Vector2.ZERO, size) == Vector2(222, 0))
+	for screen in [Layout.GAME_SIZE, Vector2(1200, 675), Vector2(1440, 640)]:
+		var origin = Layout.board_origin(screen, Vector2.ZERO, size)
+		var left = Layout.status_bounds(origin, Vector2.ZERO, size)
+		var right = Layout.controls_bounds(screen, origin, Vector2.ZERO, size)
+		assert(left.size == right.size and left.end.x + 12 == origin.x)
+		assert(right.position.x == origin.x + size.x + 12)
+	assert(Layout.margins(Rect2(40, 0, 1940, 1080), 2000, 0.5) == Vector2(20, 10))
 	ui = load("res://main.tscn").instance()
 	root.add_child(ui)
 	yield(check_screen(),"completed")

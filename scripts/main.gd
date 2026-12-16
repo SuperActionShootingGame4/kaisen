@@ -91,11 +91,7 @@ const BUTTON_HEIGHT = 46
 const SOLO_DEPTH_TOP = 428
 const LOBBY_DEPTH_TOP = 380
 const MAX_CANDIDATES = 10
-# Shared landscape layout. Only the input method differs between devices.
-const GAME_SIZE = Vector2(1016, 572)
-const MENU_SIZE = Vector2(1136, 572)
-const MENU_AREA = Rect2(48, 238, 1104, 536)
-const RESULTS_AREA = Rect2(273, 218, 654, 483)
+const Layout = preload("res://scripts/ui_layout.gd")
 const LONG_PRESS_MS = 350
 const LEAVE_CONFIRM_MS = 3000
 const NOWHERE = Vector2(-9999, -9999)
@@ -273,32 +269,35 @@ func _process(_delta: float) -> void:
 # Fits the current screen into the window: the safe area counts the notch on either side.
 func _layout_screen() -> void:
 	var playing = not state.empty() and not state.finished
-	var base = GAME_SIZE if playing else MENU_SIZE
+	var base = Layout.GAME_SIZE if playing else Layout.MENU_SIZE
 	if base != layout_base:
 		layout_base = base
 		get_tree().set_screen_stretch(SceneTree.STRETCH_MODE_2D, SceneTree.STRETCH_ASPECT_EXPAND, base)
 	screen = get_viewport().get_visible_rect().size
 	var unit = screen.x / max(1, OS.window_size.x)
 	var area = OS.get_window_safe_area() if touch else Rect2()
-	safe = Vector2(area.position.x, max(0, OS.window_size.x - area.end.x)) * unit if area.size.x > 0 else Vector2.ZERO
+	safe = Layout.margins(area, OS.window_size.x, unit)
 	if playing:
 		rect_position = Vector2.ZERO
 		rect_size = screen
 		var size = view * CELL
-		board = Vector2(safe.x + (screen.x - safe.x - safe.y - size.x) * 0.5, (screen.y - size.y) * 0.5).round()
+		board = Layout.board_origin(screen, safe, size)
 		board_view.rect_position = board
 		board_view.rect_size = size
 		overlay.position = -board
 	else:
 		# Without a size the engine skips drawing once the top left corner is off the screen.
 		rect_size = Vector2(1200, 880)
-		var content = MENU_AREA if state.empty() else RESULTS_AREA
-		rect_position = ((screen - content.size) * 0.5 - content.position).round()
+		rect_position = Layout.menu_origin(screen, not state.empty())
 		# Keep the field that is being edited above the on-screen keyboard.
 		var keyboard = OS.get_virtual_keyboard_height() * unit
 		var field = get_focus_owner()
 		if keyboard > 0 and field is LineEdit:
 			rect_position.y = min(rect_position.y, screen.y - keyboard - 12 - field.rect_position.y - field.rect_size.y)
+	_update_pointer(playing)
+
+
+func _update_pointer(playing: bool) -> void:
 	# A finger only points at something while it is down.
 	pointer = get_local_mouse_position() if not touch or Input.is_mouse_button_pressed(BUTTON_LEFT) else NOWHERE
 	if not playing or equip_open:
@@ -493,7 +492,7 @@ func _draw() -> void:
 
 
 func _draw_menu() -> void:
-	if rect_position.y + MENU_AREA.position.y >= 44:
+	if rect_position.y + Layout.MENU_AREA.position.y >= 44:
 		_label(Vector2(48, 222), _title(), 22, TEXT)
 	_panel(Rect2(48, 238, 420, 536))
 	_panel(Rect2(490, 238, 662, 536))
@@ -813,15 +812,14 @@ func _draw_timer(top_right: Vector2, scale: float, milliseconds: int, tint: Colo
 func _draw_game() -> void:
 	draw_rect(Rect2(board - Vector2(1, 1), view * CELL + Vector2(2, 2)), DEEP)
 	draw_rect(Rect2(board - Vector2(1, 1), view * CELL + Vector2(2, 2)), LINE, false)
-	_draw_status(Rect2(safe.x + 10, board.y, board.x - safe.x - 22, view.y * CELL))
+	_draw_status(Layout.status_bounds(board, safe, view * CELL))
 	if equip_open:
 		# Covers the map and the buttons, but not the health on the left.
 		_shift(Vector2(screen.x - safe.y - 756, (screen.y - 574) * 0.5).round() - BOARD + Vector2(1, 1))
 		_draw_equipment()
 		_shift(Vector2.ZERO)
 		return
-	var left = board.x + view.x * CELL + 12
-	_draw_buttons(Rect2(left, board.y, screen.x - safe.y - left - 10, view.y * CELL))
+	_draw_buttons(Layout.controls_bounds(screen, board, safe, view * CELL))
 	if _choosing_growth():
 		for i in range(GROWTH_STEPS.size()):
 			actions.append({"bounds": _growth_cell(GROWTH_STEPS[i]), "intent": "grow_%d" % i})
