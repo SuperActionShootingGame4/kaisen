@@ -50,10 +50,7 @@ const STEP_KEYS = {KEY_K: Vector2.UP, KEY_J: Vector2.DOWN, KEY_H: Vector2.LEFT, 
 	KEY_Y: Vector2(-1, -1), KEY_U: Vector2(1, -1), KEY_B: Vector2(-1, 1), KEY_N: Vector2(1, 1),
 	KEY_KP_8: Vector2.UP, KEY_KP_2: Vector2.DOWN, KEY_KP_4: Vector2.LEFT, KEY_KP_6: Vector2.RIGHT,
 	KEY_KP_7: Vector2(-1, -1), KEY_KP_9: Vector2(1, -1), KEY_KP_1: Vector2(-1, 1), KEY_KP_3: Vector2(1, 1)}
-# Player animation frames, the same for all eight facings (see scripts/player_model.gd).
-enum Pose { IDLE, STEP_A, STEP_B, WINDUP, STRIKE, FOLLOW_THROUGH, BREATHE, TIRED, PANT, HIT }
-const PLAYER_ATTACK_SECONDS = 0.34
-const WALK_MOTION_SECONDS = 0.28
+const ActorAnimation = preload("res://scripts/actor_animation.gd")
 # A step key or D-pad button held at least this long keeps walking, one step each turn.
 const HOLD_REPEAT_MS = 300
 const SP_COLOR = Color("#b48cff")
@@ -71,9 +68,7 @@ const GHOST_TINT = Color(1.4, 1.7, 2.0, 0.6)
 const SPIN_FACINGS = [Vector2.DOWN, Vector2(-1, 1), Vector2.LEFT, Vector2(-1, -1),
 	Vector2.UP, Vector2(1, -1), Vector2.RIGHT, Vector2(1, 1)]
 const SPIN_STEP_MS = 200
-const ATTACK_MOTION_SECONDS = 0.24
 const ICON_SIZE = 12
-const FLASH_SECONDS = 0.16
 const BLAST_SECONDS = 0.45
 const DAMAGE_SECONDS = 0.7
 const LEVEL_UP_SECONDS = 0.9
@@ -501,7 +496,7 @@ func _draw_menu() -> void:
 		var slot = session.lobby.slot if online else 0
 		var id = _menu_characters()[slot]
 		_button(Rect2(659, 244, 323, 40), "", "characters", choosing_character)
-		_draw_character(self, id, Rect2(668, 250, 32, 32), Vector2.DOWN, Pose.IDLE)
+		_draw_character(self, id, Rect2(668, 250, 32, 32), Vector2.DOWN, ActorAnimation.Pose.IDLE)
 		_label(Vector2(702, 271), ("閉じる" if choosing_character else "キャラ選択") + "  /  " + Catalog.CHARACTERS[id][0], 17, BG if choosing_character else TEXT)
 		if choosing_character:
 			_draw_characters(slot, online)
@@ -657,7 +652,7 @@ func _draw_characters(slot: int, online: bool) -> void:
 		var facing = Vector2.DOWN
 		if mine:
 			facing = SPIN_FACINGS[(OS.get_ticks_msec() / SPIN_STEP_MS) % SPIN_FACINGS.size()]
-		_draw_character(self, id, Rect2(at + Vector2(43, 4), Vector2(64, 64)), facing, Pose.IDLE)
+		_draw_character(self, id, Rect2(at + Vector2(43, 4), Vector2(64, 64)), facing, ActorAnimation.Pose.IDLE)
 		if owner >= 0 and (mine or taken or not online or session.lobby.cpu[owner]):
 			_label(at + Vector2(7, 22), "P%d" % (owner + 1) if mine or taken else "CPU", 15, BG if mine and not locked else PLAYER_COLORS[owner], true)
 		var title = Catalog.CHARACTERS[id][0]
@@ -1622,21 +1617,14 @@ func _draw_enemy(actor: Dictionary, elapsed: float) -> void:
 	var view = _view(actor.facing)
 	var frames = enemy_sprites[actor.kind].get(view, enemy_sprites[actor.kind][Vector2.DOWN])
 	var size = frames[0].get_width() * scale
-	var frame = 0
-	var attacking = actor.motion == MatchGame.MOTION_ATTACK and elapsed < ATTACK_MOTION_SECONDS
-	if actor.pos != actor.from and state.visible.has(actor.from) and elapsed < WALK_MOTION_SECONDS:
-		center += ((actor.from - actor.pos) * CELL * (1.0 - elapsed / WALK_MOTION_SECONDS)).round()
-	elif attacking and not actor.ranged:
-		center += (actor.facing * sin(elapsed / ATTACK_MOTION_SECONDS * PI) * 8).round()
-	if attacking:
-		frame = 1
-	if actor.hurt > 0 and elapsed < FLASH_SECONDS:
-		frame = 2
+	var pose = ActorAnimation.enemy_pose(actor, elapsed, state.visible, CELL)
+	center += pose.offset
+	var frame = pose.frame
 	overlay.draw_circle(center, size * 0.5, Color(1.0, 0.46, 0.53, 0.16))
 	var tint = GOLD if actor.gate and frame == 0 else Color.white
 	overlay.draw_texture_rect(frames[frame],
 		Rect2(center - Vector2(size, size) * 0.5, Vector2(size, size)), false, tint)
-	if attacking and actor.ranged:
+	if pose.attacking and actor.ranged:
 		_draw_beam(center, _tile_origin(actor.strike) + Vector2(22, 22), RED)
 	if actor.gate:
 		overlay.draw_string(_font(15),center+Vector2(-19,-8),"★",GOLD)
@@ -1668,7 +1656,7 @@ func _draw_hits(actor: Dictionary, elapsed: float) -> void:
 func _draw_player(actor: Dictionary, elapsed: float) -> Rect2:
 	var scale = 2
 	var size = Vector2(PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE) * scale
-	var pose = _player_pose(actor, elapsed, scale)
+	var pose = ActorAnimation.player_pose(actor, elapsed, scale, state.turn, CELL, OS.get_ticks_msec())
 	var at = _tile_origin(actor.pos) + Vector2(22, 22) - size * 0.5 + pose.offset
 	_draw_player_sprite(overlay, actor.id, at, scale, player_facing if actor.id == state.slot else actor.facing, pose.frame,
 		GHOST_TINT if actor.get("ghost", false) else Color.white)
@@ -1696,49 +1684,6 @@ func _name_bounds(sprite: Rect2, nickname: String, occupied: Array) -> Rect2:
 			if clear:
 				return bounds
 	return bounds
-
-
-func _player_pose(actor: Dictionary, elapsed: float, scale: int) -> Dictionary:
-	var frame = Pose.IDLE
-	var offset = Vector2.ZERO
-	var strike = false
-	var action_end = 0.0
-	if actor.motion == MatchGame.MOTION_WALK:
-		action_end = WALK_MOTION_SECONDS
-	elif actor.motion == MatchGame.MOTION_ATTACK:
-		action_end = PLAYER_ATTACK_SECONDS
-
-	if elapsed < action_end:
-		var progress = clamp(elapsed / action_end, 0.0, 1.0)
-		if actor.motion == MatchGame.MOTION_WALK:
-			var step = int(progress * 4)
-			if step % 2 == 0:
-				frame = Pose.STEP_A if (state.turn + step / 2) % 2 == 0 else Pose.STEP_B
-			offset = (actor.facing * (progress - 1.0) * CELL).round()
-		else:
-			var reach = 0.0
-			if progress < 0.25:
-				frame = Pose.WINDUP
-				reach = -8.0 * progress
-			elif progress < 0.65:
-				frame = Pose.STRIKE
-				reach = lerp(-2.0, 5.0, min(1.0, (progress - 0.25) / 0.2))
-			else:
-				frame = Pose.FOLLOW_THROUGH
-				reach = 5.0 * (1.0 - progress) / 0.35
-			strike = progress >= 0.35 and progress < 0.8
-			offset = (actor.facing * reach * scale).round()
-	elif actor.hurt > 0 and elapsed < action_end + FLASH_SECONDS:
-		frame = Pose.HIT
-		offset.x = scale if elapsed < action_end + FLASH_SECONDS * 0.5 else -scale
-	else:
-		# Keep breathing between turns, with a different phase for each player.
-		var ticks = OS.get_ticks_msec() + actor.id * 227
-		if actor.hp * 3 <= actor.get("max_hp", MatchGame.MAX_HP):
-			frame = Pose.TIRED if ticks % 800 < 350 else Pose.PANT
-		elif ticks % 2200 < 650:
-			frame = Pose.BREATHE
-	return {"offset": offset, "frame": frame, "strike": strike}
 
 
 func _draw_strike(center: Vector2, actor: Dictionary, scale: int) -> void:
@@ -1779,7 +1724,7 @@ func _scroll_board() -> void:
 	var focus = state.pos * CELL
 	for actor in state.actors:
 		if not actor.npc and actor.id == state.slot and actor.motion == MatchGame.MOTION_WALK:
-			focus += _player_pose(actor, _turn_elapsed(), 2).offset
+			focus += ActorAnimation.player_pose(actor, _turn_elapsed(), 2, state.turn, CELL, OS.get_ticks_msec()).offset
 	sight_focus = focus
 	# Scale terrain and sprites around the board origin, leaving the HUD unchanged. The scale always fits
 	# the widest sight, so it stays put as the sight changes; _draw_sight_mask hides what lies beyond.

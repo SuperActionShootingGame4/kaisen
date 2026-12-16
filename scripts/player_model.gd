@@ -5,7 +5,7 @@ extends Reference
 
 const EnemyModel = preload("res://scripts/enemy_model.gd")
 
-# One pose per animation frame, in the order of main.gd's Pose enum. Offsets are in pixels of the
+# One pose per animation frame, in the order of actor_animation.gd's Pose enum. Offsets are in pixels of the
 # model (see EnemyModel.expand): [dz, dy] for arms and legs, +z is forward. The weapon is in the right hand.
 const POSES = [
 	# IDLE
