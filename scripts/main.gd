@@ -1,5 +1,7 @@
 extends Control
 
+const BoardRenderer = preload("res://scripts/board_renderer.gd")
+const MenuRenderer = preload("res://scripts/menu_renderer.gd")
 const Dungeon = preload("res://scripts/dungeon.gd")
 const MatchGame = preload("res://scripts/match.gd")
 const Session = preload("res://scripts/session.gd")
@@ -473,58 +475,11 @@ func _draw() -> void:
 	actions.clear()
 	draw_rect(Rect2(-rect_position, screen), BG)
 	if state.empty():
-		_draw_menu()
+		MenuRenderer.draw_menu(self)
 	elif state.finished:
-		_draw_results()
+		MenuRenderer.draw_results(self)
 	else:
-		_draw_game()
-
-
-func _draw_menu() -> void:
-	if rect_position.y + Layout.MENU_AREA.position.y >= 44:
-		_label(Vector2(48, 222), _title(), 22, TEXT)
-	_panel(Rect2(48, 238, 420, 536))
-	_panel(Rect2(490, 238, 662, 536))
-	var online = session.mode == "online"
-	if online or (session.mode == "menu" and menu_tab == "solo"):
-		var slot = session.lobby.slot if online else 0
-		var id = _menu_characters()[slot]
-		_button(Rect2(659, 244, 323, 40), "", "characters", choosing_character)
-		_draw_character(self, id, Rect2(668, 250, 32, 32), Vector2.DOWN, ActorAnimation.Pose.IDLE)
-		_label(Vector2(702, 271), ("閉じる" if choosing_character else "キャラ選択") + "  /  " + Catalog.CHARACTERS[id][0], 17, BG if choosing_character else TEXT)
-		if choosing_character:
-			_draw_characters(slot, online)
-		elif online:
-			_draw_seats()
-		else:
-			_draw_preview()
-	else:
-		_draw_preview()
-	if session.mode == "online":
-		_draw_lobby()
-	elif session.mode == "connecting":
-		_label(Vector2(75, 317), session.message, 24, CYAN)
-		_button(Rect2(75, 356, 190, BUTTON_HEIGHT), "接続を中止", "leave")
-	else:
-		_button(Rect2(75, 264, 120, BUTTON_HEIGHT), "CPU対戦", "solo_tab", menu_tab == "solo")
-		_button(Rect2(203, 264, 126, BUTTON_HEIGHT), "オンライン", "online_tab", menu_tab == "online")
-		_button(Rect2(337, 264, 104, BUTTON_HEIGHT), "RETRO", "monochrome", session.monochrome)
-		_label(Vector2(75, 405), "プレイヤー名", 18, MUTED)
-		if menu_tab == "solo":
-			_draw_player_count(player_count, 330, true, MatchGame.MIN_PLAYERS)
-			_depth_selector(local_depth, SOLO_DEPTH_TOP, true)
-			_draw_cpu_levels(cpu_level, 543, true)
-			_draw_turn_seconds(turn_seconds, 612, true)
-			_button(Rect2(75, 664, 366, 54), "ビルに潜入する", "solo_start", true)
-			if session.message.empty():
-				_label(Vector2(75, 752), "十字キーで移動  タップで攻撃  長押しで情報" if touch else "hjkl yubnで移動  Zで攻撃  WASDで道具  Eで装備", 18, MUTED)
-		else:
-			_label(Vector2(75, 366), "プライベートルーム", 25)
-			_label(Vector2(75, 492), "サーバーアドレス", 18, MUTED)
-			_label(Vector2(75, 571), "招待コード", 18, MUTED)
-			_button(Rect2(75, 658, 366, 53), "ルームに参加", "join", true)
-	if not session.message.empty() and session.mode != "connecting":
-		_label(Vector2(62, 764), session.message, 16, GOLD)
+		BoardRenderer.draw_game(self)
 
 
 func _depth_selector(depth: int, top: float, enabled: bool) -> void:
@@ -796,25 +751,6 @@ func _draw_timer(top_right: Vector2, scale: float, milliseconds: int, tint: Colo
 		if i == point:
 			draw_rect(Rect2(23, 28, 4, 4), tint)
 	draw_set_transform(draw_shift, 0, Vector2.ONE)
-
-
-func _draw_game() -> void:
-	draw_rect(Rect2(board - Vector2(1, 1), view * CELL + Vector2(2, 2)), DEEP)
-	draw_rect(Rect2(board - Vector2(1, 1), view * CELL + Vector2(2, 2)), LINE, false)
-	_draw_status(Layout.status_bounds(board, safe, view * CELL))
-	if equip_open:
-		# Covers the map and the buttons, but not the health on the left.
-		_shift(Vector2(screen.x - safe.y - 756, (screen.y - 574) * 0.5).round() - BOARD + Vector2(1, 1))
-		_draw_equipment()
-		_shift(Vector2.ZERO)
-		return
-	_draw_buttons(Layout.controls_bounds(screen, board, safe, view * CELL))
-	if _choosing_growth():
-		for i in range(GROWTH_STEPS.size()):
-			actions.append({"bounds": _growth_cell(GROWTH_STEPS[i]), "intent": "grow_%d" % i})
-	elif not candidates.empty():
-		_register_candidates()
-	popup_layer.update()
 
 
 func _draw_status(area: Rect2) -> void:
@@ -1301,44 +1237,6 @@ func _candidate_bounds() -> Rect2:
 	return Rect2((board + (view * CELL - size) * 0.5).round(), size)
 
 
-func _draw_results() -> void:
-	_label(Vector2(273, 204), "試合結果", 22)
-	_panel(Rect2(273, 218, 654, 483))
-	var title = "引き分け" if state.winner < 0 else "%s が機密情報を奪取" % state.names[state.winner]
-	var title_size = min(39, int(39 * 584 / _font(39).get_string_size(title).x))
-	_label(Vector2(308, 283), title, title_size, CYAN)
-	_label(Vector2(309, 323), "最高到達階とレベル", 19, MUTED)
-	draw_line(Vector2(307, 350), Vector2(893, 350), LINE)
-	if state.players.size() > FULL_ROWS:
-		# Two columns of eight: seat, name, level, highest floor, and a star for the winner.
-		for player in state.players:
-			var i = player.id
-			var x = 308 + int(i / 8) * 296
-			var y = 380 + (i % 8) * 27
-			_draw_player_sprite(self, i, Vector2(x, y - 15), 1)
-			_label(Vector2(x + 20, y), "P%d" % (i + 1), 15, PLAYER_COLORS[i], true)
-			var who = "あなた" if i == state.slot else _nickname(i)
-			if who.empty() and player.cpu:
-				who = "CPU"
-			_label(Vector2(x + 58, y), _fit_text(who, 13, 104), 13, CYAN if i == state.winner else TEXT)
-			_label(Vector2(x + 168, y), "Lv%d" % player.level, 14, MUTED, true)
-			_label(Vector2(x + 214, y), "%dF" % player.floor, 14, TEXT, true)
-			if state.winner == i:
-				_label(Vector2(x + 254, y), "勝者", 14, CYAN)
-	for player in state.players if state.players.size() <= FULL_ROWS else []:
-		var i = player.id
-		var y = 394 + i * 49
-		_draw_player_sprite(self, i, Vector2(308, y - 22), 2)
-		_label(Vector2(352, y), "P%d" % (i + 1), 21, PLAYER_COLORS[i], true)
-		_label(Vector2(390, y), _fit_text(_nickname(i), 15, 244), 15, TEXT)
-		_label(Vector2(640, y), "あなた" if i == state.slot else ("CPU" if player.cpu else ""), 19, MUTED)
-		_label(Vector2(708, y), "Lv%d" % player.level, 20, MUTED, true)
-		_label(Vector2(773, y), "%dF" % player.floor, 20, TEXT, true)
-		if state.winner == i:
-			_label(Vector2(848, y), "勝者", 21, CYAN)
-	_button(Rect2(308, 610, 325, 52), "ルームへ戻る" if session.mode == "online" else "メニューへ戻る", "results_back", true)
-
-
 func _load_player_sprites() -> void:
 	for character in Catalog.CHARACTERS:
 		player_sprites.append(PixelArt.player_views(character[1]))
@@ -1427,69 +1325,7 @@ func _tile_texture(id: int, size: int, mono: bool = false) -> ImageTexture:
 
 
 func _draw_board() -> void:
-	if state.empty() or state.finished:
-		return
-	overlay.draw_set_transform_matrix(map_transform)
-	for field in state.fields:
-		var at = _tile_origin(field.pos)
-		if field.kind=="vendor":
-			_draw_marker(overlay,at,CELL,GOLD,"shop")
-		elif field.kind=="bait":
-			_draw_icon({"kind":"gear","gear":"railgun"},at+Vector2(10,10),2)
-		else:
-			var colors = {"wet":CYAN,"grass":Color.green,"毒":Color.purple,"sleep":Color.blue,"acid":Color.yellow,
-				"blast":Color("#ff7a2e")}
-			var color = colors.get(field.kind,RED)
-			color.a = 0.65 if field.kind=="warning" else (0.5 if field.kind=="blast" else 0.28)
-			overlay.draw_rect(Rect2(at,Vector2(CELL,CELL)),color)
-	if state.entry != null:
-		_draw_marker(overlay, _tile_origin(state.entry), CELL, ENTRY, "in")
-	if state.exit != null:
-		_draw_marker(overlay, _tile_origin(state.exit), CELL, CYAN if state.visible.has(state.exit) else Color("#437a7c"),
-			"gate" if state.floor == state.depth else "up")
-	if state.shop != null:
-		_draw_marker(overlay, _tile_origin(state.shop), CELL, GOLD, "shop")
-	for trap in state.traps:
-		var tint = Color.white if state.visible.has(trap.pos) else Color(0.55, 0.6, 0.68)
-		overlay.draw_texture_rect(icons[trap.kind], Rect2(_tile_origin(trap.pos) + Vector2(4, 4),
-			Vector2(ICON_SIZE, ICON_SIZE) * 3), false, tint)
-	_draw_loot()
-	var tile = _mouse_tile()
-	var attack = []
-	if state.hp > 0 and candidates.empty():
-		attack = _attack_options(tile)
-		if not walk_route.empty():
-			_draw_walk_route(walk_route, GOLD if walk_blocked else CYAN)
-		elif attack.empty() and _points_to_floor(tile):
-			_draw_walk_route(_plan_route(tile), Color(0.38, 0.91, 0.84, 0.64))
-	var elapsed = _turn_elapsed()
-	for actor in state.actors:
-		if actor.npc:
-			_draw_enemy(actor, elapsed)
-	var sprites = {}
-	for actor in state.actors:
-		if not actor.npc:
-			sprites[actor.id] = map_transform.xform(_draw_player(actor, elapsed))
-	var target_player = -1
-	if not attack.empty():
-		for actor in state.actors:
-			if not actor.npc and actor.pos == tile:
-				target_player = actor.id
-		if target_player == -1:
-			overlay.draw_rect(_actor_hitbox(tile).grow(2), RED, false, 2)
-	_draw_sight_mask()
-	# Keep text at its normal size as more tiles come into view.
-	overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
-	_draw_log()
-	var occupied = sprites.values()
-	for id in sprites:
-		var label = _name_bounds(sprites[id], state.names[id], occupied)
-		occupied.append(label)
-		if id == target_player:
-			overlay.draw_line(Vector2(label.position.x, label.end.y), label.end, RED, 2)
-		overlay.draw_string(player_name_font, label.position + Vector2(2, 13), state.names[id], PLAYER_COLORS[id])
-	for actor in state.actors:
-		_draw_hits(actor, elapsed)
+	BoardRenderer.draw_board(self)
 
 
 # Covers the board outside the player's sight window: as many rows as the sight reaches above and below,
