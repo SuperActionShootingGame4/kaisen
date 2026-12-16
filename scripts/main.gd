@@ -31,6 +31,8 @@ const Layout = preload("res://scripts/ui_layout.gd")
 const LEAVE_CONFIRM_MS = 3000
 const BAG_ROW = Vector2(64, 340)
 const BAG_ROW_STEP = 66
+# Text on a button that would do nothing now.
+const DISABLED_TEXT = Color("#4d6379")
 # Reads the finished frame, sorts its brightness into four shades and paints them in the greens of an
 # old handheld LCD. The second lightest green is darker than on the real screen, so that lit and
 # explored walls stay apart.
@@ -193,7 +195,7 @@ func _process(_delta: float) -> void:
 
 # Fits the current screen into the window: the safe area counts the notch on either side.
 func _layout_screen() -> void:
-	var playing = not state.empty() and not state.finished
+	var playing = _in_match()
 	var base = Layout.GAME_SIZE if playing else Layout.MENU_SIZE
 	if base != layout_base:
 		layout_base = base
@@ -354,7 +356,7 @@ func _submit_chat(_value: String = "") -> void:
 
 
 func _chat_received(number: int, line: Dictionary) -> void:
-	if not state.empty() and state.number == number and not state.finished:
+	if _in_match() and state.number == number:
 		MatchGame.append_log(state.log, line)
 		_wrap_log()
 
@@ -636,7 +638,7 @@ func _touch_button(bounds: Rect2, title: String, detail: String, intent: String,
 	draw_rect(bounds, Color("#2b5063") if held else (Color("#1a3042") if enabled else ThemeData.DEEP))
 	draw_rect(bounds, ThemeData.CYAN if strong or held else ThemeData.LINE, false, 2)
 	if not hotkey.empty() and not touch:
-		art.label(bounds.position + Vector2(8, 20), hotkey, 14, ThemeData.CYAN if enabled else Color("#4d6379"))
+		art.label(bounds.position + Vector2(8, 20), hotkey, 14, ThemeData.CYAN if enabled else DISABLED_TEXT)
 	var center = bounds.position + bounds.size * 0.5
 	var size = 18 if detail.empty() else 25
 	var width = art.font(size).get_string_size(title).x
@@ -644,9 +646,9 @@ func _touch_button(bounds: Rect2, title: String, detail: String, intent: String,
 	while size > 16 and width > bounds.size.x - 16:
 		size -= 2
 		width = art.font(size).get_string_size(title).x
-	art.label(center + Vector2(-width * 0.5, 7 if detail.empty() else 2).round(), title, size, ThemeData.TEXT if enabled else Color("#4d6379"))
+	art.label(center + Vector2(-width * 0.5, 7 if detail.empty() else 2).round(), title, size, ThemeData.TEXT if enabled else DISABLED_TEXT)
 	width = art.font(14).get_string_size(detail).x
-	art.label(center + Vector2(-width * 0.5, 28).round(), detail, 14, ThemeData.MUTED if enabled else Color("#4d6379"))
+	art.label(center + Vector2(-width * 0.5, 28).round(), detail, 14, ThemeData.MUTED if enabled else DISABLED_TEXT)
 	if enabled:
 		actions.append({"bounds": bounds, "intent": intent})
 
@@ -856,7 +858,7 @@ func _draw_popup() -> void:
 	if _choosing_growth():
 		_draw_growth()
 		return
-	if state.empty() or state.finished or equip_open or candidates.empty():
+	if not _in_match() or equip_open or candidates.empty():
 		return
 	art.begin_popup(popup_layer, pointer)
 	var bounds = _candidate_bounds()
@@ -869,7 +871,7 @@ func _draw_popup() -> void:
 
 
 func _choosing_growth() -> bool:
-	return not state.empty() and not state.finished and not equip_open and state.hp > 0 and state.get("points", 0) > 0
+	return _in_match() and not equip_open and state.hp > 0 and state.get("points", 0) > 0
 
 
 # The level-up pick: each stat sits where its spoke points on the status chart, under its movement key.
@@ -894,8 +896,7 @@ func _draw_growth() -> void:
 
 
 func _growth_bounds() -> Rect2:
-	var size = Vector2(3 * 104 + 24, 3 * 76 + 54)
-	return Rect2((board + (view * ThemeData.CELL - size) * 0.5).round(), size)
+	return _centered_on_board(Vector2(3 * 104 + 24, 3 * 76 + 54))
 
 
 func _growth_cell(direction: Vector2) -> Rect2:
@@ -918,7 +919,11 @@ func _grow(direction: Vector2) -> void:
 
 
 func _candidate_bounds() -> Rect2:
-	var size = Vector2(360, 55 + candidates.size() * 50)
+	return _centered_on_board(Vector2(360, 55 + candidates.size() * 50))
+
+
+# A popup of this size in the middle of the map.
+func _centered_on_board(size: Vector2) -> Rect2:
 	return Rect2((board + (view * ThemeData.CELL - size) * 0.5).round(), size)
 
 
@@ -991,7 +996,7 @@ func _tile_texture(id: int, size: int, mono: bool = false) -> ImageTexture:
 
 
 func _draw_board() -> void:
-	if state.empty() or state.finished:
+	if not _in_match():
 		return
 	var tile = _mouse_tile()
 	var attacking = false
@@ -1044,12 +1049,12 @@ func _turn_elapsed() -> float:
 
 # Centers the board on the player, following each step, without scrolling past the edge of the floor.
 func _scroll_board() -> void:
-	if state.empty() or state.finished:
+	if not _in_match():
 		return
 	var focus = state.pos * ThemeData.CELL
-	for actor in state.actors:
-		if not actor.npc and actor.id == state.slot and actor.motion == Catalog.MOTION_WALK:
-			focus += ActorAnimation.player_pose(actor, _turn_elapsed(), 2, state.turn, ThemeData.CELL, OS.get_ticks_msec()).offset
+	var own = _own_actor()
+	if not own.empty() and own.motion == Catalog.MOTION_WALK:
+		focus += ActorAnimation.player_pose(own, _turn_elapsed(), 2, state.turn, ThemeData.CELL, OS.get_ticks_msec()).offset
 	sight_focus = focus
 	# Scale terrain and sprites around the board origin, leaving the HUD unchanged. The scale always fits
 	# the widest sight, so it stays put as the sight changes; _draw_sight_mask hides what lies beyond.
@@ -1138,11 +1143,7 @@ func _start_walk(tile: Vector2) -> void:
 
 func _send_walk_step() -> void:
 	var next = walk_route[0]
-	walk_blocked = false
-	for actor in state.actors:
-		if actor.npc and not actor.dead and actor.pos == next:
-			walk_blocked = true
-			break
+	walk_blocked = _enemy_at(next)
 	selection_text = "前方に敵  行動を選択" if walk_blocked else "自動移動  残り%dマス" % walk_route.size()
 	if _milliseconds_left() > 0:
 		var action = {"kind": "think"} if walk_blocked else {"kind": "move", "pos": next}
@@ -1156,6 +1157,26 @@ func _stop_walk() -> void:
 
 func _milliseconds_left() -> int:
 	return int(max(0, state.milliseconds - (OS.get_ticks_msec() - received_at)))
+
+
+# A match is on the screen: neither the menu nor the results.
+func _in_match() -> bool:
+	return not state.empty() and not state.finished
+
+
+# This player's own figure on the map, or an empty dictionary when it is not shown.
+func _own_actor() -> Dictionary:
+	for actor in state.actors:
+		if not actor.npc and actor.id == state.slot:
+			return actor
+	return {}
+
+
+func _enemy_at(pos: Vector2) -> bool:
+	for actor in state.actors:
+		if actor.npc and not actor.dead and actor.pos == pos:
+			return true
+	return false
 
 
 func _session_changed() -> void:
@@ -1183,10 +1204,9 @@ func _snapshot(data: Dictionary) -> void:
 	if state.empty() or state.number != data.number or data.finished:
 		_close_chat()
 	state = data
-	for actor in state.actors:
-		if not actor.npc and actor.id == state.slot:
-			player_facing = actor.facing
-			break
+	var own = _own_actor()
+	if not own.empty():
+		player_facing = own.facing
 	_wrap_log()
 	candidates.clear()
 	selection_text = ""
@@ -1286,7 +1306,7 @@ func _commit_depth(step: int = 0) -> void:
 
 
 func _sync_board() -> void:
-	var show_board = not state.empty() and not state.finished
+	var show_board = _in_match()
 	tilemap.visible = show_board and not equip_open
 	overlay.visible = show_board and not equip_open
 	if not show_board:
@@ -1350,11 +1370,10 @@ func _step(direction: Vector2) -> void:
 		player_facing = direction
 		selection_text = "壁の角は斜めに抜けられません"
 		return
-	for actor in state.actors:
-		if actor.npc and not actor.dead and actor.pos == dest:
-			player_facing = direction
-			_choose({"kind": "think"}, "前方に敵  攻撃できます")
-			return
+	if _enemy_at(dest):
+		player_facing = direction
+		_choose({"kind": "think"}, "前方に敵  攻撃できます")
+		return
 	_choose({"kind": "move", "pos": dest}, "移動  1マス")
 
 
@@ -1401,7 +1420,7 @@ func _press() -> void:
 		_on_button(intent)
 		get_tree().set_input_as_handled()
 		return
-	if state.empty() or state.finished or state.hp <= 0:
+	if not _in_match() or state.hp <= 0:
 		return
 	if not candidates.empty() and _candidate_bounds().has_point(pointer):
 		return
@@ -1426,7 +1445,7 @@ func _release_pointer() -> void:
 
 
 func _tap_board() -> void:
-	if state.empty() or state.finished or state.hp <= 0 or equip_open:
+	if not _in_match() or state.hp <= 0 or equip_open:
 		return
 	var tile = _mouse_tile()
 	var targets = _attack_options(tile)
@@ -1525,7 +1544,7 @@ func _pick_option(options: Array) -> void:
 
 func _choose(action: Dictionary, label: String) -> void:
 	held_waiting = false
-	if not state.empty() and not state.finished and state.hp > 0:
+	if _in_match() and state.hp > 0:
 		_stop_walk()
 		selection_text = label
 		candidates.clear()
@@ -1544,6 +1563,14 @@ func _choose_gear(kind: String, index: int) -> void:
 		var id = state.bag[index]
 		_choose({"kind": kind, "index": index, "gear": id},
 			"%s　%s" % ["装備" if kind == "equip" else "破棄", Catalog.gear(id).name])
+
+
+# Online the room keeps the setting, through the session's set_<key>; alone the menu keeps it in <key>.
+func _set_match_setting(key: String, value: int) -> void:
+	if session.mode == "online":
+		session.call("set_" + key, value)
+	else:
+		set(key, value)
 
 
 func _on_button(intent: String) -> void:
@@ -1576,27 +1603,15 @@ func _on_button(intent: String) -> void:
 		return
 	if intent == "count_down" or intent == "count_up":
 		var current = _lobby_count() if session.mode == "online" else player_count
-		var value = int(clamp(current + (1 if intent == "count_up" else -1), MatchGame.MIN_PLAYERS, MatchGame.MAX_PLAYERS))
-		if session.mode == "online":
-			session.set_player_count(value)
-		else:
-			player_count = value
+		_set_match_setting("player_count", int(clamp(current + (1 if intent == "count_up" else -1), MatchGame.MIN_PLAYERS, MatchGame.MAX_PLAYERS)))
 		return
 	if intent == "turn_down" or intent == "turn_up":
 		var step = MatchGame.TURN_STEP_SECONDS * (1 if intent == "turn_up" else -1)
 		var current = session.lobby.get("turn_seconds", MatchGame.DEFAULT_TURN_SECONDS) if session.mode == "online" else turn_seconds
-		var value = int(clamp(current + step, MatchGame.MIN_TURN_SECONDS, MatchGame.MAX_TURN_SECONDS))
-		if session.mode == "online":
-			session.set_turn_seconds(value)
-		else:
-			turn_seconds = value
+		_set_match_setting("turn_seconds", int(clamp(current + step, MatchGame.MIN_TURN_SECONDS, MatchGame.MAX_TURN_SECONDS)))
 		return
 	if intent.begins_with("cpu_level_"):
-		var level = int(intent.get_slice("_", 2))
-		if session.mode == "online":
-			session.set_cpu_level(level)
-		else:
-			cpu_level = level
+		_set_match_setting("cpu_level", int(intent.get_slice("_", 2)))
 		return
 	if intent.begins_with("slot_"):
 		session.set_slot_cpu(int(intent.get_slice("_", 2)), intent.get_slice("_", 1) == "cpu")

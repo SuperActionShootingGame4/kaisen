@@ -626,8 +626,7 @@ func _apply_hit_effect(e, p, critical, info):
 				p.pos = g._arrival(g._zone(p),p.floor,p.id)
 		227:
 			if fear(p) and p.packs>0:
-				p.packs -= 1
-				p.hp = min(g._max_hp(p),p.hp+C.pack_heal(g._max_hp(p)))
+				g.use_pack(p)
 		239:
 			bind_player(p,1)
 			fear(p)

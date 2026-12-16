@@ -655,7 +655,7 @@ func _apply(player: Dictionary, action: Dictionary) -> void:
 			say(player, "解除できる罠がない")
 		"sell", "craft":
 			var index = action.index
-			if player.pos != data.shop or index < 0 or index >= player.bag.size() or player.bag[index] != action.gear:
+			if player.pos != data.shop or not _bag_holds(player, index, action.gear):
 				say(player, "取引できない")
 				return
 			if action.kind == "craft":
@@ -679,8 +679,7 @@ func _apply(player: Dictionary, action: Dictionary) -> void:
 				say(player, "購入できない")
 		"heal":
 			if player.packs > 0 and player.hp < _max_hp(player):
-				player.packs -= 1
-				player.hp = min(_max_hp(player), player.hp + Catalog.pack_heal(_max_hp(player)))
+				use_pack(player)
 				say(player, "HPを回復")
 			else:
 				say(player, "回復できない")
@@ -696,7 +695,7 @@ func _apply(player: Dictionary, action: Dictionary) -> void:
 				say(player, "ここに上り階段はない")
 		"equip":
 			var index = action.index
-			if index >= 0 and index < player.bag.size() and player.bag[index] == action.gear:
+			if _bag_holds(player, index, action.gear):
 				var item = player.bag[index]
 				if player.str < Catalog.required_str(item):
 					say(player, "装備にはSTR%dが必要" % Catalog.required_str(item))
@@ -710,13 +709,23 @@ func _apply(player: Dictionary, action: Dictionary) -> void:
 				say(player, "装備できない")
 		"drop":
 			var index = action.index
-			if index >= 0 and index < player.bag.size() and player.bag[index] == action.gear:
+			if _bag_holds(player, index, action.gear):
 				var item = player.bag[index]
 				player.bag.remove(index)
 				_drop_loot(data, player.pos, "gear", 1, item)
 				say(player, "%sを捨てた" % Catalog.gear(item).name)
 			else:
 				say(player, "捨てられない")
+
+
+# The action still names the gear in that bag slot: the bag may have changed since it was chosen.
+static func _bag_holds(player: Dictionary, index, gear) -> bool:
+	return index >= 0 and index < player.bag.size() and player.bag[index] == gear
+
+
+func use_pack(player: Dictionary) -> void:
+	player.packs -= 1
+	player.hp = min(_max_hp(player), player.hp + Catalog.pack_heal(_max_hp(player)))
 
 
 func _hit(player: Dictionary, defense: int) -> Dictionary:
