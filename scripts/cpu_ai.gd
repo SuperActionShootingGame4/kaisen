@@ -1,5 +1,6 @@
 extends Reference
 
+const Stats = preload("res://scripts/player_stats.gd")
 const Catalog = preload("res://scripts/catalog.gd")
 const Dungeon = preload("res://scripts/dungeon.gd")
 const Rules = preload("res://scripts/enemy_rules.gd")
@@ -13,23 +14,24 @@ const CPU_EXPERT_CHANCES = [12, 25, 37, 50, 62, 75, 87, 100]
 const CPU_EXPERT_PACKS = [2, 2, 2, 3, 3, 3, 4, 4]
 const CPU_DETOUR = 6
 
-var game
+var turn: int
+var cpu_level: int
+var rng: RandomNumberGenerator
 
 
-func _init(match_game):
-	game = match_game
-
-
-func choose(player: Dictionary) -> Dictionary:
-	var data = game._zone(player)
-	if player.skill == "aid" and player.sp >= Catalog.SKILLS.aid.sp and not Rules.has(player,"noheal",game.turn) \
-			and player.hp <= game._max_hp(player) / 2:
+func choose(player: Dictionary, data: Dictionary, players: Array, last_floor: int,
+		current_turn: int, level: int, random: RandomNumberGenerator) -> Dictionary:
+	turn = current_turn
+	cpu_level = level
+	rng = random
+	if player.skill == "aid" and player.sp >= Catalog.SKILLS.aid.sp and not Rules.has(player,"noheal",turn) \
+			and player.hp <= Stats.max_hp(player, turn) / 2:
 		return {"kind": "skill", "dir": player.facing}
-	if player.packs > 0 and not Rules.has(player,"noheal",game.turn) and _should_heal(player, data):
+	if player.packs > 0 and not Rules.has(player,"noheal",turn) and _should_heal(player, data):
 		return {"kind": "heal"}
 	for i in range(player.bag.size()):
 		var item = player.bag[i]
-		if game._upgrade(player, item):
+		if Stats.upgrade(player, item):
 			return {"kind": "equip", "index": i, "gear": item}
 	# Every better item was equipped above, so a full bag only holds spares.
 	if player.bag.size() >= Catalog.BAG_LIMIT:
@@ -37,13 +39,13 @@ func choose(player: Dictionary) -> Dictionary:
 	for item in data.loot:
 		if item.pos == player.pos and (item.kind == "gold" or _wants(player, item)):
 			return {"kind": "pickup", "id": item.id}
-	if player.pos == data.exit and player.floor < game.floors.size() - 1 and not game._boss_alive(data):
+	if player.pos == data.exit and player.floor < last_floor and not Dungeon.boss_alive(data):
 		return {"kind": "stairs"}
 	if player.pos == data.shop and data.stock > 0 and player.gold >= Catalog.pack_price(player.wil) and player.packs < (_pack_goal(player) if _expert(player) else 1):
 		return {"kind": "buy"}
 	# CPU opponents learn a route for the demo and prefer clearing only enemies in their path.
 	var goal = _goal(player, data)
-	if game._boss_alive(data) and (player.get("hunt",-1)==player.floor or Dungeon.distance(player.pos, data.exit) < 9):
+	if Dungeon.boss_alive(data) and (player.get("hunt",-1)==player.floor or Dungeon.distance(player.pos, data.exit) < 9):
 		player.hunt = player.floor
 		for guard in data.enemies:
 			if guard.hp > 0 and guard.gate:
@@ -53,7 +55,7 @@ func choose(player: Dictionary) -> Dictionary:
 						goal = ally.pos
 						break
 				break
-	var rival = _rival(player, data)
+	var rival = _rival(player, data, players, last_floor)
 	if rival >= 0:
 		return {"kind": "attack", "id": rival}
 	var steps = _costs(player, data, goal) if _expert(player) else Dungeon.distances(_cells(player, data), goal)
@@ -71,7 +73,7 @@ func choose(player: Dictionary) -> Dictionary:
 	for direction in options:
 		var next = player.pos + direction
 		if steps.get(next, 999) < steps.get(player.pos,998):
-			var enemy = game._enemy_at(data, next)
+			var enemy = Dungeon.enemy_at(data, next)
 			if enemy.empty():
 				if _wait_before_move(player, data):
 					return {"kind": "wait"}
@@ -84,27 +86,27 @@ func choose(player: Dictionary) -> Dictionary:
 func _cells(player: Dictionary, data: Dictionary) -> Dictionary:
 	var cells = data.cells.duplicate()
 	for trap in data.traps:
-		if (trap.revealed or trap.get("owner", -1) == player.id) and trap.pos != player.pos:
+		if Dungeon.is_trap_visible(trap, player.id) and trap.pos != player.pos:
 			cells.erase(trap.pos)
 	return cells
 
 
 # Rolled once per floor so that a CPU sticks to one plan while it crosses the floor.
 func _expert(player: Dictionary) -> bool:
-	if game.cpu_level < CPU_EXPERT_LEVEL:
+	if cpu_level < CPU_EXPERT_LEVEL:
 		return false
 	if player.expert_floor != player.floor:
 		player.expert_floor = player.floor
-		player.expert = game.rng.randi_range(1, 100) <= CPU_EXPERT_CHANCES[game.cpu_level - CPU_EXPERT_LEVEL]
+		player.expert = rng.randi_range(1, 100) <= CPU_EXPERT_CHANCES[cpu_level - CPU_EXPERT_LEVEL]
 	return player.expert
 
 
 func _pack_goal(player: Dictionary) -> int:
-	return CPU_EXPERT_PACKS[game.cpu_level - CPU_EXPERT_LEVEL] if _expert(player) else 2
+	return CPU_EXPERT_PACKS[cpu_level - CPU_EXPERT_LEVEL] if _expert(player) else 2
 
 
 func _should_heal(player: Dictionary, data: Dictionary) -> bool:
-	var weak = player.hp <= game._max_hp(player) / 2
+	var weak = player.hp <= Stats.max_hp(player, turn) / 2
 	if not _expert(player):
 		return weak
 	# Experts keep fighting while they can survive two more rounds, and heal once nobody can hit them.
@@ -114,24 +116,24 @@ func _should_heal(player: Dictionary, data: Dictionary) -> bool:
 			continue
 		var info = Book.info(enemy.kind)
 		if Catalog.reaches(data.cells, enemy.pos, player.pos, info.range):
-			threat += max(1, enemy.power - game._defense(player))
+			threat += max(1, enemy.power - Stats.defense(player, turn))
 	return weak if threat == 0 else player.hp <= threat * 2
 
 
 # Attacking costs a turn, so experts only finish off rivals or stop one who is about to take the open gate.
-func _rival(player: Dictionary, data: Dictionary) -> int:
+func _rival(player: Dictionary, data: Dictionary, players: Array, last_floor: int) -> int:
 	if not _expert(player):
 		return -1
-	var gate_open = player.floor == game.floors.size() - 1 and not game._boss_alive(data)
+	var gate_open = player.floor == last_floor and not Dungeon.boss_alive(data)
 	var steps = Dungeon.distances(data.cells, data.exit)
 	# Never hand over the gate when one more step wins the match.
 	if gate_open and steps[player.pos] == 1:
 		return -1
-	for other in game.players:
-		if not game._is_rival(player, other) \
+	for other in players:
+		if not Dungeon.is_rival(player, other) \
 				or not Catalog.reaches(data.cells, player.pos, other.pos, Catalog.gear(player.weapon).range):
 			continue
-		var deadly = other.hp <= max(1, game._attack_power(player) - game._defense(other))
+		var deadly = other.hp <= max(1, Stats.attack_power(player, turn) - Stats.defense(other, turn))
 		if deadly or (gate_open and steps[other.pos] < steps[player.pos]):
 			return other.id
 	return -1
@@ -142,7 +144,7 @@ func _costs(player: Dictionary, data: Dictionary, goal: Vector2) -> Dictionary:
 	var fights = {}
 	for enemy in data.enemies:
 		if enemy.hp > 0:
-			fights[enemy.pos] = int(ceil(float(enemy.hp) / max(1, game._attack_power(player) - enemy.def)))
+			fights[enemy.pos] = int(ceil(float(enemy.hp) / max(1, Stats.attack_power(player, turn) - enemy.def)))
 	var cells = _cells(player, data)
 	var costs = {goal: 0}
 	var queue = [goal]
@@ -171,7 +173,7 @@ func _best_first(options: Array, pos: Vector2, steps: Dictionary) -> Array:
 func _wants(player: Dictionary, item: Dictionary) -> bool:
 	if item.kind == "pack":
 		return player.packs < _pack_goal(player)
-	return item.kind == "gear" and game._can_carry(player, item.gear) and game._upgrade(player, item.gear)
+	return item.kind == "gear" and Stats.can_carry(player, item.gear, turn) and Stats.upgrade(player, item.gear)
 
 
 # The exit, unless useful loot lies within a short walk.
@@ -187,9 +189,9 @@ func _goal(player: Dictionary, data: Dictionary) -> Vector2:
 
 
 func _wait_before_move(player: Dictionary, data: Dictionary) -> bool:
-	if game.cpu_level >= CPU_MOVE_CHANCES.size():
+	if cpu_level >= CPU_MOVE_CHANCES.size():
 		return false
 	for enemy in data.enemies:
 		if enemy.hp > 0 and Dungeon.distance(player.pos, enemy.pos) == 1:
 			return false
-	return game.rng.randi_range(1, 100) > CPU_MOVE_CHANCES[game.cpu_level - game.CPU_MIN_LEVEL]
+	return rng.randi_range(1, 100) > CPU_MOVE_CHANCES[cpu_level - 1]

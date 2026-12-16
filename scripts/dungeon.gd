@@ -1,5 +1,6 @@
 extends Reference
 
+
 const Catalog = preload("res://scripts/catalog.gd")
 const WIDTH = 56
 const Book = preload("res://scripts/bestiary.gd")
@@ -510,3 +511,30 @@ static func visible(cells: Dictionary, origin: Vector2, target: Vector2, sight: 
 		if pos != target and not cells.has(pos):
 			return false
 	return true
+
+
+static func is_trap_visible(trap: Dictionary, slot: int) -> bool:
+	return trap.revealed or trap.get("owner", -1) == slot
+
+
+static func zone_index(slot: int, floor_index: int) -> int:
+	return slot if floor_index < PRIVATE_FLOORS else 0
+
+
+static func enemy_at(data: Dictionary, pos: Vector2) -> Dictionary:
+	for enemy in data.enemies:
+		if enemy.hp > 0 and enemy.pos == pos:
+			return enemy
+	return {}
+
+
+static func boss_alive(data: Dictionary) -> bool:
+	for enemy in data.enemies:
+		if enemy.gate and enemy.hp > 0:
+			return true
+	return false
+
+
+static func is_rival(player: Dictionary, target: Dictionary) -> bool:
+	return player.id != target.id and target.floor == player.floor and target.hp > 0 \
+		and zone_index(player.id, player.floor) == zone_index(target.id, target.floor)

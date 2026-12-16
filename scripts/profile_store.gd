@@ -14,8 +14,12 @@ static func read_profile(path: String = PROFILE_PATH) -> Dictionary:
 		if typeof(key) == TYPE_STRING and Catalog.CHARACTERS[id][1] == key:
 			character = id
 			break
-	return {"nickname": profile.get_value("player", "name", ""), "character": character,
+	var result = {"character": character,
 		"monochrome": profile.get_value("display", "monochrome", false) == true}
+	var nickname = profile.get_value("player", "name", "")
+	if typeof(nickname) == TYPE_STRING:
+		result.nickname = nickname
+	return result
 
 
 static func write_profile(nickname: String, monochrome: bool, character: int, path: String = PROFILE_PATH) -> void:

@@ -30,6 +30,8 @@ func click(intent):
 
 
 func run():
+	assert(Layout.MENU_LEFT.merge(Layout.MENU_RIGHT) == Rect2(48, 238, 1104, 536))
+	assert(Layout.equipment_origin(Vector2(1200, 676), Vector2(10, 20)) == Vector2(424, 51))
 	var size = Vector2(572, 572)
 	assert(Layout.board_origin(Layout.GAME_SIZE, Vector2.ZERO, size) == Vector2(222, 0))
 	for screen in [Layout.GAME_SIZE, Vector2(1200, 675), Vector2(1440, 640)]:
@@ -41,6 +43,16 @@ func run():
 	assert(Layout.margins(Rect2(40, 0, 1940, 1080), 2000, 0.5) == Vector2(20, 10))
 	ui = load("res://main.tscn").instance()
 	root.add_child(ui)
+	yield(check_screen(),"completed")
+	click("characters")
+	yield(check_screen(),"completed")
+	assert(ui.choosing_character)
+	click("characters")
+	yield(check_screen(),"completed")
+	click("online_tab")
+	yield(check_screen(),"completed")
+	assert(ui.address_field.visible)
+	click("solo_tab")
 	yield(check_screen(),"completed")
 	click("solo_start")
 	yield(check_screen(),"completed")

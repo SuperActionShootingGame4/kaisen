@@ -1,5 +1,9 @@
 extends Reference
 
+const MOTION_IDLE = 0
+const MOTION_WALK = 1
+const MOTION_ATTACK = 2
+
 # Shared equipment and enemy definitions used by the server and the client.
 
 # Stable IDs shared by lobby selections and match snapshots.

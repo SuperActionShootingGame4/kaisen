@@ -77,3 +77,10 @@ godot3 --path . --no-window -s tests/render_players.gd
 # 確認用の一覧画像も出す場合（--only=名前 で一部のキャラ、--poses=0,4 で一部のポーズだけ）
 godot3 --path . --no-window -s tests/render_players.gd --sheet=/tmp/players.png
 ```
+
+## テストの一括実行
+
+Linux で Godot 3.6 と X11 が利用できる環境から `./run_tests.sh` を実行します。
+実行ファイルは `GODOT_BIN` で指定できます。プロジェクトを一時ディレクトリにコピーして
+`tests/*.gd` と `shared_ui.gd --touch` を実行するため、生成済みスプライトやプレイヤー設定は変更されません。
+各テストが120秒を超えるか、異常終了またはエラー出力があれば停止します。

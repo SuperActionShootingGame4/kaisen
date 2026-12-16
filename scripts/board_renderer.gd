@@ -1,86 +1,267 @@
-extends Reference
+extends "res://scripts/ui_theme.gd"
+
+const Layout = preload("res://scripts/ui_layout.gd")
+const Catalog = preload("res://scripts/catalog.gd")
+const ActorAnimation = preload("res://scripts/actor_animation.gd")
+const UiDraw = preload("res://scripts/ui_draw.gd")
+# Ghosts are drawn pale blue and see-through.
+const GHOST_TINT = Color(1.4, 1.7, 2.0, 0.6)
+const BLAST_SECONDS = 0.45
+const DAMAGE_SECONDS = 0.7
+const LEVEL_UP_SECONDS = 0.9
+
+var art: UiDraw
+var overlay: CanvasItem
+var state: Dictionary
+var board: Vector2
+var view: Vector2
+var camera: Vector2
+var map_transform: Transform2D
+var player_facing: Vector2
+var player_name_font: DynamicFont
 
 
-static func draw_game(ui) -> void:
-	ui.draw_rect(Rect2(ui.board - Vector2(1, 1), ui.view * ui.CELL + Vector2(2, 2)), ui.DEEP)
-	ui.draw_rect(Rect2(ui.board - Vector2(1, 1), ui.view * ui.CELL + Vector2(2, 2)), ui.LINE, false)
-	ui._draw_status(ui.Layout.status_bounds(ui.board, ui.safe, ui.view * ui.CELL))
-	if ui.equip_open:
-		# Covers the map and the buttons, but not the health on the left.
-		ui._shift(Vector2(ui.screen.x - ui.safe.y - 756, (ui.screen.y - 574) * 0.5).round() - ui.BOARD + Vector2(1, 1))
-		ui._draw_equipment()
-		ui._shift(Vector2.ZERO)
-		return
-	ui._draw_buttons(ui.Layout.controls_bounds(ui.screen, ui.board, ui.safe, ui.view * ui.CELL))
-	if ui._choosing_growth():
-		for i in range(ui.GROWTH_STEPS.size()):
-			ui.actions.append({"bounds": ui._growth_cell(ui.GROWTH_STEPS[i]), "intent": "grow_%d" % i})
-	elif not ui.candidates.empty():
-		ui._register_candidates()
-	ui.popup_layer.update()
+func setup(draw_tools: UiDraw, surface: CanvasItem, name_font: DynamicFont) -> void:
+	art = draw_tools
+	overlay = surface
+	player_name_font = name_font
 
 
-static func draw_board(ui) -> void:
-	if ui.state.empty() or ui.state.finished:
-		return
-	ui.overlay.draw_set_transform_matrix(ui.map_transform)
-	for field in ui.state.fields:
-		var at = ui._tile_origin(field.pos)
+func draw_board(tile: Vector2, attacking: bool, route: Array, route_color: Color,
+		elapsed: float, window: Rect2, log_rows: Array) -> void:
+	overlay.draw_set_transform_matrix(map_transform)
+	for field in state.fields:
+		var at = _tile_origin(field.pos)
 		if field.kind=="vendor":
-			ui._draw_marker(ui.overlay,at,ui.CELL,ui.GOLD,"shop")
+			_draw_marker(overlay,at,CELL,GOLD,"shop")
 		elif field.kind=="bait":
-			ui._draw_icon({"kind":"gear","gear":"railgun"},at+Vector2(10,10),2)
+			_draw_icon({"kind":"gear","gear":"railgun"},at+Vector2(10,10),2)
 		else:
-			var colors = {"wet":ui.CYAN,"grass":Color.green,"毒":Color.purple,"sleep":Color.blue,"acid":Color.yellow,
+			var colors = {"wet":CYAN,"grass":Color.green,"毒":Color.purple,"sleep":Color.blue,"acid":Color.yellow,
 				"blast":Color("#ff7a2e")}
-			var color = colors.get(field.kind,ui.RED)
+			var color = colors.get(field.kind,RED)
 			color.a = 0.65 if field.kind=="warning" else (0.5 if field.kind=="blast" else 0.28)
-			ui.overlay.draw_rect(Rect2(at,Vector2(ui.CELL,ui.CELL)),color)
-	if ui.state.entry != null:
-		ui._draw_marker(ui.overlay, ui._tile_origin(ui.state.entry), ui.CELL, ui.ENTRY, "in")
-	if ui.state.exit != null:
-		ui._draw_marker(ui.overlay, ui._tile_origin(ui.state.exit), ui.CELL, ui.CYAN if ui.state.visible.has(ui.state.exit) else Color("#437a7c"),
-			"gate" if ui.state.floor == ui.state.depth else "up")
-	if ui.state.shop != null:
-		ui._draw_marker(ui.overlay, ui._tile_origin(ui.state.shop), ui.CELL, ui.GOLD, "shop")
-	for trap in ui.state.traps:
-		var tint = Color.white if ui.state.visible.has(trap.pos) else Color(0.55, 0.6, 0.68)
-		ui.overlay.draw_texture_rect(ui.icons[trap.kind], Rect2(ui._tile_origin(trap.pos) + Vector2(4, 4),
-			Vector2(ui.ICON_SIZE, ui.ICON_SIZE) * 3), false, tint)
-	ui._draw_loot()
-	var tile = ui._mouse_tile()
-	var attack = []
-	if ui.state.hp > 0 and ui.candidates.empty():
-		attack = ui._attack_options(tile)
-		if not ui.walk_route.empty():
-			ui._draw_walk_route(ui.walk_route, ui.GOLD if ui.walk_blocked else ui.CYAN)
-		elif attack.empty() and ui._points_to_floor(tile):
-			ui._draw_walk_route(ui._plan_route(tile), Color(0.38, 0.91, 0.84, 0.64))
-	var elapsed = ui._turn_elapsed()
-	for actor in ui.state.actors:
+			overlay.draw_rect(Rect2(at,Vector2(CELL,CELL)),color)
+	if state.entry != null:
+		_draw_marker(overlay, _tile_origin(state.entry), CELL, ENTRY, "in")
+	if state.exit != null:
+		_draw_marker(overlay, _tile_origin(state.exit), CELL, CYAN if state.visible.has(state.exit) else Color("#437a7c"),
+			"gate" if state.floor == state.depth else "up")
+	if state.shop != null:
+		_draw_marker(overlay, _tile_origin(state.shop), CELL, GOLD, "shop")
+	for trap in state.traps:
+		var tint = Color.white if state.visible.has(trap.pos) else Color(0.55, 0.6, 0.68)
+		overlay.draw_texture_rect(art.icons[trap.kind], Rect2(_tile_origin(trap.pos) + Vector2(4, 4),
+			Vector2(ICON_SIZE, ICON_SIZE) * 3), false, tint)
+	_draw_loot()
+	_draw_walk_route(route, route_color)
+	for actor in state.actors:
 		if actor.npc:
-			ui._draw_enemy(actor, elapsed)
+			_draw_enemy(actor, elapsed)
 	var sprites = {}
-	for actor in ui.state.actors:
+	for actor in state.actors:
 		if not actor.npc:
-			sprites[actor.id] = ui.map_transform.xform(ui._draw_player(actor, elapsed))
+			sprites[actor.id] = map_transform.xform(_draw_player(actor, elapsed))
 	var target_player = -1
-	if not attack.empty():
-		for actor in ui.state.actors:
+	if attacking:
+		for actor in state.actors:
 			if not actor.npc and actor.pos == tile:
 				target_player = actor.id
 		if target_player == -1:
-			ui.overlay.draw_rect(ui._actor_hitbox(tile).grow(2), ui.RED, false, 2)
-	ui._draw_sight_mask()
+			overlay.draw_rect(Rect2(_tile_origin(tile), Vector2(CELL, CELL)).grow(2), RED, false, 2)
+	_draw_sight_mask(window, Rect2(board, view / map_transform.x.x * CELL).grow(CELL))
 	# Keep text at its normal size as more tiles come into view.
-	ui.overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
-	ui._draw_log()
+	overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
+	_draw_log(log_rows)
 	var occupied = sprites.values()
 	for id in sprites:
-		var label = ui._name_bounds(sprites[id], ui.state.names[id], occupied)
+		var label = _name_bounds(sprites[id], state.names[id], occupied)
 		occupied.append(label)
 		if id == target_player:
-			ui.overlay.draw_line(Vector2(label.position.x, label.end.y), label.end, ui.RED, 2)
-		ui.overlay.draw_string(ui.player_name_font, label.position + Vector2(2, 13), ui.state.names[id], ui.PLAYER_COLORS[id])
-	for actor in ui.state.actors:
-		ui._draw_hits(actor, elapsed)
+			overlay.draw_line(Vector2(label.position.x, label.end.y), label.end, RED, 2)
+		overlay.draw_string(player_name_font, label.position + Vector2(2, 13), state.names[id], PLAYER_COLORS[id])
+	for actor in state.actors:
+		_draw_hits(actor, elapsed)
+
+
+# Covers the board outside the player's sight window: as many rows as the sight reaches above and below,
+# and columns in the board's proportion, the part the map used to be zoomed to.
+func _draw_sight_mask(window: Rect2, whole: Rect2) -> void:
+	for part in [Rect2(whole.position, Vector2(whole.size.x, window.position.y - whole.position.y)),
+			Rect2(whole.position.x, window.end.y, whole.size.x, whole.end.y - window.end.y),
+			Rect2(whole.position.x, window.position.y, window.position.x - whole.position.x, window.size.y),
+			Rect2(window.end.x, window.position.y, whole.end.x - window.end.x, window.size.y)]:
+		if part.size.x > 0 and part.size.y > 0:
+			overlay.draw_rect(part, DEEP)
+
+
+func _draw_log(log_rows: Array) -> void:
+	var font = art.font(15)
+	var at = board + Vector2(12, view.y * CELL - 8 - log_rows.size() * 21)
+	for row in log_rows:
+		var width = font.get_string_size(row[0]).x
+		overlay.draw_rect(Rect2(at - Vector2(6, 0), Vector2(width + 12, 21)), Color(DEEP.r, DEEP.g, DEEP.b, 0.76))
+		overlay.draw_string(font, at + Vector2(0, 16), row[0], row[1])
+		at.y += 21
+
+
+# Supplies are drawn before the actors, so whoever stands on them covers them.
+func _draw_loot() -> void:
+	var piles = {}
+	for item in state.loot:
+		if not piles.has(item.pos):
+			piles[item.pos] = []
+		piles[item.pos].append(item)
+	for tile in piles:
+		var pile = piles[tile]
+		if pile.size() == 1:
+			_draw_icon(pile[0], _tile_origin(tile) + Vector2(10, 10), 2)
+			continue
+		for i in range(min(3, pile.size())):
+			_draw_icon(pile[i], _tile_origin(tile) + Vector2(3 + i * 13, 31), 1)
+
+
+func _draw_icon(item: Dictionary, at: Vector2, scale: int) -> void:
+	overlay.draw_texture_rect(art.loot_icon(item), Rect2(at, Vector2(ICON_SIZE, ICON_SIZE) * scale), false)
+
+
+func _draw_walk_route(route: Array, tint: Color) -> void:
+	if route.empty():
+		return
+	var offset = Vector2(CELL, CELL) * 0.5
+	var start = _tile_origin(state.pos) + offset
+	for tile in route:
+		var finish = _tile_origin(tile) + offset
+		var step = (finish - start).normalized()
+		var tip = finish - step * 6
+		var wing = Vector2(-step.y, step.x) * 6
+		overlay.draw_line(start, tip, DEEP, 5)
+		overlay.draw_line(start, tip, tint, 2)
+		overlay.draw_line(tip, tip - step * 7 + wing, tint, 2)
+		overlay.draw_line(tip, tip - step * 7 - wing, tint, 2)
+		start = finish
+	var target = Rect2(_tile_origin(route.back()) + Vector2(3, 3), Vector2(CELL - 6, CELL - 6))
+	overlay.draw_rect(target, tint, false, 1.5)
+
+
+func _draw_marker(canvas: CanvasItem, origin: Vector2, size: int, color: Color, kind: String) -> void:
+	art.draw_marker(canvas, origin, size, color, kind)
+	if size == CELL:
+		for actor in state.actors:
+			if not actor.npc and _tile_origin(actor.pos) == origin:
+				return
+		canvas.draw_rect(Rect2(origin + Vector2(3, 3), Vector2(38, 38)), color, false, 1.5)
+
+
+func _draw_enemy(actor: Dictionary, elapsed: float) -> void:
+	var center = _tile_origin(actor.pos) + Vector2(22, 22)
+	if actor.dead:
+		if elapsed < BLAST_SECONDS:
+			var progress = elapsed / BLAST_SECONDS
+			overlay.draw_circle(center, 6 + 14 * progress, Color(1.0, 0.79, 0.47, 0.8 * (1.0 - progress)))
+			for i in range(8):
+				var ray = Vector2.RIGHT.rotated(i * PI / 4)
+				overlay.draw_line(center + ray * (6 + 12 * progress), center + ray * (10 + 14 * progress), RED, 2)
+		return
+	var scale = 2.5 if actor.gate else 2.0
+	var view = art.view(actor.facing)
+	var frames = art.enemy_sprites[actor.kind].get(view, art.enemy_sprites[actor.kind][Vector2.DOWN])
+	var size = frames[0].get_width() * scale
+	var pose = ActorAnimation.enemy_pose(actor, elapsed, state.visible, CELL)
+	center += pose.offset
+	var frame = pose.frame
+	overlay.draw_circle(center, size * 0.5, Color(1.0, 0.46, 0.53, 0.16))
+	var tint = GOLD if actor.gate and frame == 0 else Color.white
+	overlay.draw_texture_rect(frames[frame],
+		Rect2(center - Vector2(size, size) * 0.5, Vector2(size, size)), false, tint)
+	if pose.attacking and actor.ranged:
+		_draw_beam(center, _tile_origin(actor.strike) + Vector2(22, 22), RED)
+	if actor.gate:
+		overlay.draw_string(art.font(15),center+Vector2(-19,-8),"★",GOLD)
+	if actor.hp < actor.max_hp or actor.gate:
+		var bar = Rect2(_tile_origin(actor.pos) + Vector2(6, 39), Vector2(32, 3))
+		overlay.draw_rect(bar, DEEP)
+		overlay.draw_rect(Rect2(bar.position, Vector2(32.0 * actor.hp / actor.max_hp, 3)), RED)
+
+
+func _draw_beam(from: Vector2, to: Vector2, tint: Color) -> void:
+	overlay.draw_line(from, to, tint, 5)
+	overlay.draw_line(from, to, TEXT, 2)
+	overlay.draw_circle(to, 6, tint)
+
+
+func _draw_hits(actor: Dictionary, elapsed: float) -> void:
+	if not actor.npc and actor.leveled and elapsed < LEVEL_UP_SECONDS:
+		var top = map_transform.xform(_tile_origin(actor.pos) + Vector2(22, 0)) + Vector2(-30, -16 - 12.0 * elapsed / LEVEL_UP_SECONDS)
+		overlay.draw_string(art.font(14, true), top + Vector2(1, 1), "LEVEL UP", BG)
+		overlay.draw_string(art.font(14, true), top, "LEVEL UP", CYAN)
+	if actor.hurt <= 0 or elapsed >= DAMAGE_SECONDS:
+		return
+	var rise = 14.0 * elapsed / DAMAGE_SECONDS
+	var at = map_transform.xform(_tile_origin(actor.pos) + Vector2(25, 16 if actor.npc else 25)) - Vector2(0, rise)
+	overlay.draw_string(art.font(17, true), at + Vector2(1, 1), "-%d" % actor.hurt, BG)
+	overlay.draw_string(art.font(17, true), at, "-%d" % actor.hurt, GOLD if actor.npc else RED)
+
+
+func _draw_player(actor: Dictionary, elapsed: float) -> Rect2:
+	var scale = 2
+	var size = Vector2(PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE) * scale
+	var pose = ActorAnimation.player_pose(actor, elapsed, scale, state.turn, CELL, OS.get_ticks_msec())
+	var at = _tile_origin(actor.pos) + Vector2(22, 22) - size * 0.5 + pose.offset
+	art.draw_player_sprite(state.characters, overlay, actor.id, at, scale, player_facing if actor.id == state.slot else actor.facing, pose.frame,
+		GHOST_TINT if actor.get("ghost", false) else Color.white)
+	if pose.strike:
+		_draw_strike(at + size * 0.5, actor, scale)
+	return Rect2(at, size)
+
+
+# Keep the full name visible, stacking labels when nearby players share a row.
+func _name_bounds(sprite: Rect2, nickname: String, occupied: Array) -> Rect2:
+	var width = ceil(player_name_font.get_string_size(nickname).x) + 4
+	var center = sprite.position.x + sprite.size.x * 0.5
+	var x = clamp(round(center - width * 0.5), board.x, board.x + view.x * CELL - width)
+	var bounds = Rect2(x, sprite.position.y - 16, width, 16)
+	for direction in [-1, 1]:
+		if direction == 1:
+			bounds.position.y = sprite.end.y
+		while bounds.position.y >= board.y and bounds.end.y <= board.y + view.y * CELL:
+			var clear = true
+			for other in occupied:
+				if bounds.intersects(other):
+					bounds.position.y = other.position.y - bounds.size.y if direction < 0 else other.end.y
+					clear = false
+					break
+			if clear:
+				return bounds
+	return bounds
+
+
+func _draw_strike(center: Vector2, actor: Dictionary, scale: int) -> void:
+	var tint = PLAYER_COLORS[actor.id]
+	var facing = actor.facing
+	var target = _tile_origin(actor.strike) + Vector2(22, 22)
+	match Catalog.gear(actor.weapon).fx:
+		"shot":
+			_draw_beam(center + facing * 7 * scale, target, tint)
+		"thrust":
+			var tip = target if actor.strike != actor.pos else center + facing * 14 * scale
+			overlay.draw_line(center + facing * 5 * scale, tip, tint, 2 * scale)
+			overlay.draw_line(tip - facing * 8 * scale, tip, TEXT, scale)
+		"smash":
+			var impact = center + facing * 12 * scale
+			overlay.draw_arc(impact, 5 * scale, 0, TAU, 16, tint, 2 * scale)
+			overlay.draw_circle(impact, 2 * scale, TEXT)
+		_:
+			var side = Vector2(-facing.y, facing.x)
+			var points = PoolVector2Array([
+				center + (facing * 5 - side * 6) * scale,
+				center + (facing * 10 - side * 2) * scale,
+				center + (facing * 11 + side * 3) * scale,
+				center + (facing * 7 + side * 7) * scale
+			])
+			overlay.draw_polyline(points, tint, 2 * scale)
+			overlay.draw_line(points[1], points[2], TEXT, scale)
+
+
+func _tile_origin(pos: Vector2) -> Vector2:
+	return Layout.tile_origin(board, pos, camera)

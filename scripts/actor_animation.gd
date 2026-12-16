@@ -1,6 +1,6 @@
 extends Reference
 
-const MatchGame = preload("res://scripts/match.gd")
+const Catalog = preload("res://scripts/catalog.gd")
 # Player animation frames, the same for all eight facings (see scripts/player_model.gd).
 enum Pose { IDLE, STEP_A, STEP_B, WINDUP, STRIKE, FOLLOW_THROUGH, BREATHE, TIRED, PANT, HIT }
 const PLAYER_ATTACK_SECONDS = 0.34
@@ -14,14 +14,14 @@ static func player_pose(actor: Dictionary, elapsed: float, scale: int, turn: int
 	var offset = Vector2.ZERO
 	var strike = false
 	var action_end = 0.0
-	if actor.motion == MatchGame.MOTION_WALK:
+	if actor.motion == Catalog.MOTION_WALK:
 		action_end = WALK_MOTION_SECONDS
-	elif actor.motion == MatchGame.MOTION_ATTACK:
+	elif actor.motion == Catalog.MOTION_ATTACK:
 		action_end = PLAYER_ATTACK_SECONDS
 
 	if elapsed < action_end:
 		var progress = clamp(elapsed / action_end, 0.0, 1.0)
-		if actor.motion == MatchGame.MOTION_WALK:
+		if actor.motion == Catalog.MOTION_WALK:
 			var step = int(progress * 4)
 			if step % 2 == 0:
 				frame = Pose.STEP_A if (turn + step / 2) % 2 == 0 else Pose.STEP_B
@@ -45,7 +45,7 @@ static func player_pose(actor: Dictionary, elapsed: float, scale: int, turn: int
 	else:
 		# Keep breathing between turns, with a different phase for each player.
 		var ticks = now + actor.id * 227
-		if actor.hp * 3 <= actor.get("max_hp", MatchGame.MAX_HP):
+		if actor.hp * 3 <= actor.get("max_hp", Catalog.BASE_HP):
 			frame = Pose.TIRED if ticks % 800 < 350 else Pose.PANT
 		elif ticks % 2200 < 650:
 			frame = Pose.BREATHE
@@ -55,7 +55,7 @@ static func player_pose(actor: Dictionary, elapsed: float, scale: int, turn: int
 static func enemy_pose(actor: Dictionary, elapsed: float, visible: Dictionary, cell: int) -> Dictionary:
 	var offset = Vector2.ZERO
 	var frame = 0
-	var attacking = actor.motion == MatchGame.MOTION_ATTACK and elapsed < ATTACK_MOTION_SECONDS
+	var attacking = actor.motion == Catalog.MOTION_ATTACK and elapsed < ATTACK_MOTION_SECONDS
 	if actor.pos != actor.from and visible.has(actor.from) and elapsed < WALK_MOTION_SECONDS:
 		offset = ((actor.from - actor.pos) * cell * (1.0 - elapsed / WALK_MOTION_SECONDS)).round()
 	elif attacking and not actor.ranged:

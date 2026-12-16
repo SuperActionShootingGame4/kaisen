@@ -37,6 +37,6 @@ func _init():
 	var below = game._zone(player)
 	assert(below.cells.has(player.pos))
 	# From 5F the player lands back in their own private zone of 4F.
-	assert(below == game.floors[3][game._zone_index(player.id, 3)])
+	assert(below == game.floors[3][Game.Dungeon.zone_index(player.id, 3)])
 	print("Hole trap tests passed")
 	quit()

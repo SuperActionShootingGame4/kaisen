@@ -1,5 +1,7 @@
 extends Control
 
+const ThemeData = preload("res://scripts/ui_theme.gd")
+const UiDraw = preload("res://scripts/ui_draw.gd")
 const BoardRenderer = preload("res://scripts/board_renderer.gd")
 const MenuRenderer = preload("res://scripts/menu_renderer.gd")
 const Dungeon = preload("res://scripts/dungeon.gd")
@@ -7,47 +9,8 @@ const MatchGame = preload("res://scripts/match.gd")
 const Session = preload("res://scripts/session.gd")
 const Catalog = preload("res://scripts/catalog.gd")
 const PixelArt = preload("res://scripts/pixel_art.gd")
-const JP_FONT = preload("res://assets/NotoSansCJKjp-UI.otf")
-const JP_FALLBACK = preload("res://assets/MisakiGothic.ttf")
-const MONO_FONT = preload("res://assets/DejaVuSansMono.ttf")
-
-const BG = Color("#091220")
-const PANEL = Color("#111e30")
-const DEEP = Color("#0c1727")
-const LINE = Color("#294057")
-const TEXT = Color("#e4eef8")
-const MUTED = Color("#a9bed2")
-const CYAN = Color("#60e8d6")
-const GOLD = Color("#ffc978")
-const RED = Color("#ff7588")
-const WALL_VISIBLE = Color("#c7cdd4")
-const WALL_EXPLORED = Color("#77818e")
-const ENTRY = Color("#568a9e")
-# Base and detail colors for each tile: visible wall and floor, then explored wall and floor.
-const TILE_COLORS = [
-	[WALL_VISIBLE, Color("#969faa")],
-	[Color("#163145"), Color("#244b5d")],
-	[WALL_EXPLORED, Color("#54606d")],
-	[Color("#102232"), Color("#173145")]
-]
-# The same tiles in RETRO mode, using only the four shades the filter turns green, so that none is rounded
-# into another: lit walls are white and lit floors dark grey, explored walls light grey and explored
-# floors a checker of black and dark grey, apart from the plain black of unexplored space.
-const MONO_TILE_COLORS = [
-	[Color("#ffffff"), Color("#aaaaaa")],
-	[Color("#555555"), Color("#000000")],
-	[Color("#aaaaaa"), Color("#555555")],
-	[Color("#000000"), Color("#555555")]
-]
-# One color per seat, P1 to P16.
-const PLAYER_COLORS = [Color("#ff6161"), Color("#8eaaff"), Color("#6fdc6f"), Color("#ffe45c"),
-	Color("#ff9f43"), Color("#ff7ad9"), Color("#5fd7ff"), Color("#c39bff"),
-	Color("#b8f05a"), Color("#ffb3a7"), Color("#4fe0b0"), Color("#d8b07a"),
-	Color("#ff4f8f"), Color("#e8e8e8"), Color("#c8c85a"), Color("#e0c4ff")]
-# Above this many players, the lists switch to two compact columns.
-const FULL_ROWS = 4
-const PLAYER_SPRITE_SIZE = 16
-const Controls = preload("res://scripts/input_handler.gd")
+const InputHandler = preload("res://scripts/input_handler.gd")
+const Action = InputHandler.Action
 const ActorAnimation = preload("res://scripts/actor_animation.gd")
 # A step key or D-pad button held at least this long keeps walking, one step each turn.
 const HOLD_REPEAT_MS = 300
@@ -60,29 +23,9 @@ const STAT_CHART_FULL = 10.0
 const GROWTH_STEPS = [Vector2.UP, Vector2(1, -1), Vector2.RIGHT, Vector2(1, 1), Vector2.DOWN, Vector2(-1, 1),
 	Vector2.LEFT, Vector2(-1, -1)]
 const GROWTH_KEYS = ["K", "U", "L", "N", "J", "B", "H", "Y"]
-# Ghosts are drawn pale blue and see-through.
-const GHOST_TINT = Color(1.4, 1.7, 2.0, 0.6)
-# The chosen character on the selection screen turns on the spot: front, front left, left, and on round.
-const SPIN_FACINGS = [Vector2.DOWN, Vector2(-1, 1), Vector2.LEFT, Vector2(-1, -1),
-	Vector2.UP, Vector2(1, -1), Vector2.RIGHT, Vector2(1, 1)]
-const SPIN_STEP_MS = 200
-const ICON_SIZE = 12
-const BLAST_SECONDS = 0.45
-const DAMAGE_SECONDS = 0.7
-const LEVEL_UP_SECONDS = 0.9
-
 const BOARD = Vector2(48, 174)
-const CELL = 44
 # The board shows this many tiles at once and scrolls with the player across the larger floor.
 const VIEW = Vector2(13, 13)
-const PREVIEW = Vector2(506, 296)
-const PREVIEW_CELL = 14
-# The example shows this part of the floor, chosen to include the entry and as much else as possible.
-const PREVIEW_VIEW = Vector2(33, 25)
-const LEGEND_CELL = 28
-const BUTTON_HEIGHT = 46
-const SOLO_DEPTH_TOP = 428
-const LOBBY_DEPTH_TOP = 380
 const MAX_CANDIDATES = 10
 const Layout = preload("res://scripts/ui_layout.gd")
 const LEAVE_CONFIRM_MS = 3000
@@ -107,6 +50,9 @@ void fragment() {
 }
 """
 
+var art = UiDraw.new()
+var menu = MenuRenderer.new()
+var map_renderer = BoardRenderer.new()
 var session
 var state = {}
 var choosing_character = false
@@ -150,9 +96,6 @@ var safe = Vector2.ZERO
 var pressed_at = 0
 var target_info = []
 var leave_until = 0
-var draw_shift = Vector2.ZERO
-# Where _label, _button and _panel draw: this node, or popup_layer while it is being drawn.
-var canvas: CanvasItem = null
 # Drawn above the map, which is a child of this node and so covers whatever this node draws.
 var popup_layer: Control
 var camera = Vector2.ZERO
@@ -162,14 +105,7 @@ var sight_focus = Vector2.ZERO
 var map_transform = Transform2D.IDENTITY
 var tilemap
 var overlay
-var fonts = {}
-var player_sprites = []
-var enemy_sprites = {}
-var icons = {}
 var equip_open = false
-var preview = {}
-var preview_tiles = []
-var preview_from = Vector2.ZERO
 var _server_only = false
 var monochrome_filter: ColorRect
 
@@ -192,32 +128,30 @@ func _ready() -> void:
 	anchor_bottom = 0
 	if touch:
 		get_tree().set_quit_on_go_back(false)
-	JP_FONT.override_oversampling = 2.0
-	MONO_FONT.override_oversampling = 2.0
 	var rng = RandomNumberGenerator.new()
 	rng.randomize()
 	# The second shared floor has an even number, so the example includes a shop.
-	preview = Dungeon.generate(rng, Dungeon.PRIVATE_FLOORS + 2)
-	preview_from = _best_preview()
-	player_name_font = _font(13).duplicate()
+	menu.setup(art, Dungeon.generate(rng, Dungeon.PRIVATE_FLOORS + 2), touch, _title())
+	player_name_font = art.font(13).duplicate()
 	player_name_font.outline_size = 2
-	player_name_font.outline_color = BG
+	player_name_font.outline_color = ThemeData.BG
 	_load_player_sprites()
 	for kind in Catalog.Book.DATA:
-		enemy_sprites[kind] = PixelArt.enemy_views(kind)
+		art.enemy_sprites[kind] = PixelArt.enemy_views(kind)
 	for id in PixelArt.ICONS:
-		icons[id] = PixelArt.icon(id)
+		art.icons[id] = PixelArt.icon(id)
 	_create_map()
+	map_renderer.setup(art, overlay, player_name_font)
 	_create_chat()
 	_create_monochrome_filter()
 	_update_tiles()
 	name_field = _field(Rect2(205, 377, 236, 42), session.player_name, Session.NAME_LIMIT)
 	name_field.connect("text_changed", session, "set_player_name")
-	name_field.add_font_override("font", _font(14))
+	name_field.add_font_override("font", art.font(14))
 	name_field.placeholder_text = "省略可・最大%d文字" % Session.NAME_LIMIT
 	address_field = _field(Rect2(75, 506, 308, 42), "127.0.0.1:24636", 72)
 	code_field = _field(Rect2(75, 584, 308, 42), "", 16)
-	depth_field = _field(Rect2(143, SOLO_DEPTH_TOP + 34, 83, BUTTON_HEIGHT), str(local_depth), 3)
+	depth_field = _field(Rect2(143, ThemeData.SOLO_DEPTH_TOP + 34, 83, ThemeData.BUTTON_HEIGHT), str(local_depth), 3)
 	depth_field.align = LineEdit.ALIGN_CENTER
 	depth_field.connect("text_entered", self, "_depth_entered")
 	_sync_fields()
@@ -271,7 +205,7 @@ func _layout_screen() -> void:
 	if playing:
 		rect_position = Vector2.ZERO
 		rect_size = screen
-		var size = view * CELL
+		var size = view * ThemeData.CELL
 		board = Layout.board_origin(screen, safe, size)
 		board_view.rect_position = board
 		board_view.rect_size = size
@@ -290,16 +224,16 @@ func _layout_screen() -> void:
 
 func _update_pointer(playing: bool) -> void:
 	# A finger only points at something while it is down.
-	pointer = get_local_mouse_position() if not touch or Input.is_mouse_button_pressed(BUTTON_LEFT) else Controls.NOWHERE
+	pointer = get_local_mouse_position() if not touch or Input.is_mouse_button_pressed(BUTTON_LEFT) else InputHandler.NOWHERE
 	if not playing or equip_open:
 		target_info = []
-	elif not touch or (pressed_at > 0 and OS.get_ticks_msec() - pressed_at >= Controls.LONG_PRESS_MS):
+	elif not touch or (pressed_at > 0 and OS.get_ticks_msec() - pressed_at >= InputHandler.LONG_PRESS_MS):
 		target_info = _hover_info(_mouse_tile())
 
 
 # Draws everything that follows, and its buttons, moved by this offset.
 func _shift(offset: Vector2) -> void:
-	draw_shift = offset
+	art.draw_shift = offset
 	draw_set_transform(offset, 0, Vector2.ONE)
 
 
@@ -307,14 +241,14 @@ func _field(bounds: Rect2, initial: String, limit: int, parent: Control = null) 
 	var field = LineEdit.new()
 	field.text = initial
 	field.max_length = limit
-	field.add_font_override("font", _font(18, true))
-	field.add_color_override("font_color", TEXT)
-	field.add_color_override("cursor_color", CYAN)
+	field.add_font_override("font", art.font(18, true))
+	field.add_color_override("font_color", ThemeData.TEXT)
+	field.add_color_override("cursor_color", ThemeData.CYAN)
 	for theme_name in ["normal", "focus"]:
 		var border = StyleBoxFlat.new()
-		border.bg_color = DEEP
+		border.bg_color = ThemeData.DEEP
 		border.set_border_width_all(1)
-		border.border_color = CYAN if theme_name == "focus" else LINE
+		border.border_color = ThemeData.CYAN if theme_name == "focus" else ThemeData.LINE
 		border.content_margin_left = 12
 		border.content_margin_right = 12
 		field.add_stylebox_override(theme_name, border)
@@ -330,30 +264,30 @@ func _create_chat() -> void:
 	chat_panel = Panel.new()
 	chat_panel.rect_size = Vector2(560, 104)
 	var style = StyleBoxFlat.new()
-	style.bg_color = PANEL
-	style.border_color = CYAN
+	style.bg_color = ThemeData.PANEL
+	style.border_color = ThemeData.CYAN
 	style.set_border_width_all(1)
 	chat_panel.add_stylebox_override("panel", style)
 	add_child(chat_panel)
 	chat_panel.hide()
 	var heading = Label.new()
 	heading.text = "全員にチャット"
-	heading.add_font_override("font", _font(17))
+	heading.add_font_override("font", art.font(17))
 	heading.rect_position = Vector2(14, 9)
 	chat_panel.add_child(heading)
 	chat_count = Label.new()
-	chat_count.add_font_override("font", _font(17))
+	chat_count.add_font_override("font", art.font(17))
 	chat_count.rect_position = Vector2(439, 9)
 	chat_panel.add_child(chat_count)
 	chat_field = _field(Rect2(12, 44, 364, 46), "", Session.CHAT_LIMIT, chat_panel)
-	chat_field.add_font_override("font", _font(19))
+	chat_field.add_font_override("font", art.font(19))
 	chat_field.placeholder_text = "メッセージを入力"
 	chat_field.connect("text_changed", self, "_update_chat_count")
 	chat_field.connect("text_entered", self, "_submit_chat")
 	for i in range(2):
 		var button = Button.new()
 		button.text = "送信" if i == 0 else "閉じる"
-		button.add_font_override("font", _font(18))
+		button.add_font_override("font", art.font(18))
 		button.focus_mode = Control.FOCUS_NONE
 		button.rect_position = Vector2(385 + i * 86, 44)
 		button.rect_size = Vector2(78, 46)
@@ -394,7 +328,7 @@ func _open_chat() -> void:
 	pressed_at = 0
 	held_step = Vector2.ZERO
 	_update_chat_count(chat_field.text)
-	chat_panel.rect_position = board + Vector2((view.x * CELL - chat_panel.rect_size.x) / 2, 12)
+	chat_panel.rect_position = board + Vector2((view.x * ThemeData.CELL - chat_panel.rect_size.x) / 2, 12)
 	chat_panel.show()
 	chat_field.grab_focus()
 	if touch:
@@ -425,285 +359,50 @@ func _chat_received(number: int, line: Dictionary) -> void:
 		_wrap_log()
 
 
-func _font(size: int, mono: bool = false) -> DynamicFont:
-	var key = size * 2 + int(mono)
-	if not fonts.has(key):
-		var font = DynamicFont.new()
-		font.font_data = MONO_FONT if mono else JP_FONT
-		if not mono:
-			font.add_fallback(JP_FALLBACK)
-		font.size = size
-		font.use_filter = true
-		fonts[key] = font
-	return fonts[key]
-
-
-func _canvas() -> CanvasItem:
-	return self if canvas == null else canvas
-
-
-func _label(at: Vector2, value: String, size: int = 18, color: Color = TEXT, mono: bool = false) -> void:
-	_canvas().draw_string(_font(size, mono), at, value, color)
-
-
-func _button(bounds: Rect2, value: String, intent: String, strong: bool = false, enabled: bool = true) -> void:
-	var area = Rect2(bounds.position + draw_shift, bounds.size)
-	var hovered = enabled and area.has_point(pointer)
-	var fill = CYAN if strong and enabled else (Color("#1a3042") if hovered else DEEP)
-	if strong and hovered:
-		fill = Color("#a0ffed")
-	var target = _canvas()
-	target.draw_rect(bounds, fill)
-	target.draw_rect(bounds, CYAN if hovered or (strong and enabled) else LINE, false)
-	var font = _font(20)
-	var baseline = (bounds.size.y - font.get_height()) * 0.5 + font.get_ascent()
-	target.draw_string(font, bounds.position + Vector2(13, round(baseline)), value,
-		BG if strong and enabled else (TEXT if enabled else MUTED))
-	# The popup layer only paints: its buttons are registered while this node draws.
-	if enabled and target == self:
-		actions.append({"bounds": area, "intent": intent})
-
-
-func _panel(bounds: Rect2) -> void:
-	_canvas().draw_rect(bounds, PANEL)
-	_canvas().draw_rect(bounds, LINE, false)
-
-
 func _draw() -> void:
 	if _server_only or session == null:
 		return
 	actions.clear()
-	draw_rect(Rect2(-rect_position, screen), BG)
+	art.begin(self, actions, pointer)
+	draw_rect(Rect2(-rect_position, screen), ThemeData.BG)
 	if state.empty():
-		MenuRenderer.draw_menu(self)
+		menu.lobby = session.lobby
+		menu.lineup = session.lobby.characters if session.mode == "online" else session.characters
+		menu.host = _is_lobby_host()
+		menu.player_count = player_count
+		menu.local_depth = local_depth
+		menu.cpu_level = cpu_level
+		menu.turn_seconds = turn_seconds
+		menu.menu_tab = menu_tab
+		menu.choosing_character = choosing_character
+		menu.draw_menu(session.mode, session.message, session.monochrome, rect_position.y)
 	elif state.finished:
-		MenuRenderer.draw_results(self)
+		menu.draw_results(state, session.mode == "online")
 	else:
-		BoardRenderer.draw_game(self)
+		_draw_game()
 
 
-func _depth_selector(depth: int, top: float, enabled: bool) -> void:
-	_label(Vector2(75, top + 17), "ビルの高さ", 20, MUTED)
-	_button(Rect2(75, top + 34, 54, BUTTON_HEIGHT), "−", "depth_down", false, enabled)
-	if not enabled:
-		_label(Vector2(151, top + 65), str(depth), 23, CYAN, true)
-	_button(Rect2(240, top + 34, 54, BUTTON_HEIGHT), "＋", "depth_up", false, enabled)
-	_label(Vector2(310, top + 63), "8〜255階", 17, MUTED)
-
-
-func _draw_cpu_levels(current: int, top: float, enabled: bool) -> void:
-	_label(Vector2(75, top), "CPU難易度", 20, MUTED)
-	_label(Vector2(310, top), "%d / %d" % [current, MatchGame.CPU_MAX_LEVEL], 17, MUTED)
-	_button(Rect2(75, top + 12, 54, BUTTON_HEIGHT), "−",
-		"cpu_level_%d" % max(MatchGame.CPU_MIN_LEVEL, current - 1), false, enabled)
-	_button(Rect2(387, top + 12, 54, BUTTON_HEIGHT), "＋",
-		"cpu_level_%d" % min(MatchGame.CPU_MAX_LEVEL, current + 1), false, enabled)
-	for i in range(MatchGame.CPU_MAX_LEVEL):
-		_draw_star(Vector2(144 + i * 15.2, top + 36), 7, i < current)
-
-
-# A row with a title, the allowed range, and − and ＋ around the current value.
-func _draw_stepper(title: String, limits: String, value: String, top: float, intent: String,
-		enabled: bool, can_lower: bool, can_raise: bool) -> void:
-	_label(Vector2(75, top + 27), title, 20, MUTED)
-	_label(Vector2(80 + _font(20).get_string_size(title).x, top + 26), limits, 15, MUTED)
-	_button(Rect2(255, top, 46, 40), "−", intent + "_down", false, enabled and can_lower)
-	var font = _font(21)
-	draw_string(font, Vector2(348 - font.get_string_size(value).x * 0.5, top + 28), value, CYAN if enabled else TEXT)
-	_button(Rect2(395, top, 46, 40), "＋", intent + "_up", false, enabled and can_raise)
-
-
-# The longest time a turn waits for decisions, in steps of five seconds.
-func _draw_turn_seconds(seconds: int, top: float, enabled: bool) -> void:
-	_draw_stepper("待ち時間", "%d〜%d秒" % [MatchGame.MIN_TURN_SECONDS, MatchGame.MAX_TURN_SECONDS], "%d秒" % seconds,
-		top, "turn", enabled, seconds > MatchGame.MIN_TURN_SECONDS, seconds < MatchGame.MAX_TURN_SECONDS)
-
-
-func _draw_player_count(count: int, top: float, enabled: bool, lowest: int) -> void:
-	_draw_stepper("人数", "%d〜%d人" % [MatchGame.MIN_PLAYERS, MatchGame.MAX_PLAYERS], "%d人" % count,
-		top, "count", enabled, count > max(MatchGame.MIN_PLAYERS, lowest), count < MatchGame.MAX_PLAYERS)
-
-
-func _draw_star(center: Vector2, radius: float, lit: bool) -> void:
-	var points = PoolVector2Array()
-	for i in range(10):
-		points.append(center + Vector2.UP.rotated(i * PI / 5) * radius * (1.0 if i % 2 == 0 else 0.48))
-	draw_colored_polygon(points, GOLD if lit else LINE)
-
-
-func _draw_lobby() -> void:
-	var data = session.lobby
-	_label(Vector2(75, 276), "プライベートルーム", 24)
-	_label(Vector2(75, 306), "CODE  " + data.code, 19, CYAN, true)
-	var is_host = _is_lobby_host()
-	# Seats with a person in them cannot be removed.
-	var lowest = MatchGame.MIN_PLAYERS
-	for i in range(data.ready.size()):
-		if data.ready[i] != null:
-			lowest = i + 1
-	_draw_player_count(_lobby_count(), 326, is_host, lowest)
-	_depth_selector(data.depth, LOBBY_DEPTH_TOP, is_host)
-	_draw_cpu_levels(data.cpu_level, 490, is_host)
-	_draw_turn_seconds(data.get("turn_seconds", MatchGame.DEFAULT_TURN_SECONDS), 562, is_host)
-	_button(Rect2(75, 620, 223, BUTTON_HEIGHT),
-		"準備を取り消す" if data.ready[data.slot] else "準備完了", "ready", true)
-	_button(Rect2(310, 620, 131, BUTTON_HEIGHT), "退出", "leave")
-	if session.message.empty():
-		_label(Vector2(75, 700), "CPU以外の全員の準備が揃うと開始します。", 17, MUTED)
+func _draw_game() -> void:
+	draw_rect(Rect2(board - Vector2(1, 1), view * ThemeData.CELL + Vector2(2, 2)), ThemeData.DEEP)
+	draw_rect(Rect2(board - Vector2(1, 1), view * ThemeData.CELL + Vector2(2, 2)), ThemeData.LINE, false)
+	_draw_status(Layout.status_bounds(board, safe, view * ThemeData.CELL))
+	if equip_open:
+		# Covers the map and the buttons, but not the health on the left.
+		_shift(Layout.equipment_origin(screen, safe) - BOARD + Vector2(1, 1))
+		_draw_equipment()
+		_shift(Vector2.ZERO)
+		return
+	_draw_buttons(Layout.controls_bounds(screen, board, safe, view * ThemeData.CELL))
+	if _choosing_growth():
+		for i in range(GROWTH_STEPS.size()):
+			actions.append({"bounds": _growth_cell(GROWTH_STEPS[i]), "intent": "grow_%d" % i})
+	elif not candidates.empty():
+		_register_candidates()
+	popup_layer.update()
 
 
 func _lobby_count() -> int:
 	return session.lobby.get("count", MatchGame.DEFAULT_PLAYERS)
-
-
-# One row per seat of the room, in the right panel.
-func _draw_seats() -> void:
-	var data = session.lobby
-	var is_host = _is_lobby_host()
-	for i in range(_lobby_count()):
-		var y = 298 + i * 29
-		_label(Vector2(506, y + 20), "P%d" % (i + 1), 17, PLAYER_COLORS[i], true)
-		if data.ready[i] != null or data.cpu[i]:
-			_draw_player_sprite(self, i, Vector2(550, y), 2)
-		var detail = "CPU" if data.cpu[i] else "参加待ち"
-		if data.ready[i] != null:
-			detail = "準備完了" if data.ready[i] else "参加済み"
-			if data.names[i] != "P%d" % (i + 1):
-				detail = _fit_text(data.names[i], 18, 200) + "  " + detail
-		if data.slot == i:
-			detail += "  /  自分"
-		_label(Vector2(590, y + 20), detail, 18, TEXT if data.slot == i else MUTED)
-		# Seats without a person can be switched between waiting for a player and the CPU.
-		if is_host and data.ready[i] == null:
-			_button(Rect2(952, y + 1, 118, 27), "プレイヤー", "slot_human_%d" % i, not data.cpu[i])
-			_button(Rect2(1076, y + 1, 66, 27), "CPU", "slot_cpu_%d" % i, data.cpu[i])
-
-
-func _menu_characters() -> Array:
-	return session.lobby.characters if session.mode == "online" else session.characters
-
-
-func _draw_characters(slot: int, online: bool) -> void:
-	var lineup = _menu_characters()
-	var locked = online and session.lobby.ready[slot]
-	_label(Vector2(510, 274), "準備完了" if locked else "キャラ一覧", 19, CYAN)
-	_label(Vector2(510, 303), "準備を取り消すと変更できます。" if locked else "他の参加者が選んだキャラは使用できません。CPUとは交代できます。", 16, MUTED)
-	var count = _lobby_count() if online else player_count
-	for id in range(Catalog.CHARACTERS.size()):
-		var owner = lineup.find(id)
-		# Seats beyond the player count leave their characters free.
-		if owner >= count:
-			owner = -1
-		var mine = owner == slot
-		var taken = online and owner >= 0 and not mine and session.lobby.ready[owner] != null
-		var at = Vector2(507 + (id % 4) * 158, 322 + (id / 4) * 109)
-		_button(Rect2(at, Vector2(151, 101)), "", "character_%d" % id, mine, not locked and not taken)
-		var facing = Vector2.DOWN
-		if mine:
-			facing = SPIN_FACINGS[(OS.get_ticks_msec() / SPIN_STEP_MS) % SPIN_FACINGS.size()]
-		_draw_character(self, id, Rect2(at + Vector2(43, 4), Vector2(64, 64)), facing, ActorAnimation.Pose.IDLE)
-		if owner >= 0 and (mine or taken or not online or session.lobby.cpu[owner]):
-			_label(at + Vector2(7, 22), "P%d" % (owner + 1) if mine or taken else "CPU", 15, BG if mine and not locked else PLAYER_COLORS[owner], true)
-		var title = Catalog.CHARACTERS[id][0]
-		var ink = BG if mine and not locked else (MUTED if taken else TEXT)
-		_label(at + Vector2(round((151 - _font(18).get_string_size(title).x) / 2), 88), title, 18, ink)
-
-
-func _draw_preview() -> void:
-	_label(Vector2(506, 271), "フロア例", 18, MUTED)
-	draw_line(Vector2(506, 285), Vector2(982, 285), LINE)
-	_draw_legend()
-	if preview.empty():
-		return
-	for y in range(PREVIEW_VIEW.y):
-		for x in range(PREVIEW_VIEW.x):
-			var offset = Vector2(x, y)
-			draw_texture(preview_tiles[1 if preview.cells.has(preview_from + offset) else 0], PREVIEW + offset * PREVIEW_CELL)
-	for marker in [[preview.entry, ENTRY, "in"], [preview.exit, CYAN, "up"], [preview.shop, GOLD, "shop"]]:
-		if marker[0] != null and _in_preview(marker[0]):
-			_draw_marker(self, _preview_at(marker[0]), PREVIEW_CELL, marker[1], marker[2])
-	for trap in preview.traps:
-		_preview_icon(icons[trap.kind], trap.pos, ICON_SIZE)
-	for item in preview.loot:
-		_preview_icon(_loot_icon(item), item.pos, ICON_SIZE)
-	for enemy in preview.enemies:
-		_preview_icon(enemy_sprites[enemy.kind][Vector2.DOWN][0], enemy.pos, PLAYER_SPRITE_SIZE)
-	# The players gather around the entry, one per tile.
-	var slot = 0
-	for pos in Dungeon.distances(preview.cells, preview.entry, 4):
-		if slot < 4 and _in_preview(pos):
-			_draw_player_sprite(self, slot, _preview_at(pos), 1)
-			slot += 1
-
-
-func _best_preview() -> Vector2:
-	var points = [preview.exit, preview.shop]
-	for list in [preview.traps, preview.loot, preview.enemies]:
-		for thing in list:
-			points.append(thing.pos)
-	var best = Vector2.ZERO
-	var most = -1
-	for y in range(Dungeon.HEIGHT - int(PREVIEW_VIEW.y) + 1):
-		for x in range(Dungeon.WIDTH - int(PREVIEW_VIEW.x) + 1):
-			var area = Rect2(x, y, PREVIEW_VIEW.x, PREVIEW_VIEW.y)
-			if not area.has_point(preview.entry):
-				continue
-			var count = 0
-			for point in points:
-				if point != null and area.has_point(point):
-					count += 1
-			if count > most:
-				most = count
-				best = area.position
-	return best
-
-
-func _in_preview(pos: Vector2) -> bool:
-	return Rect2(preview_from, PREVIEW_VIEW).has_point(pos)
-
-
-func _preview_at(pos: Vector2) -> Vector2:
-	return PREVIEW + (pos - preview_from) * PREVIEW_CELL
-
-
-func _preview_icon(texture: Texture, pos: Vector2, size: int) -> void:
-	if not _in_preview(pos):
-		return
-	var inset = Vector2(PREVIEW_CELL - size, PREVIEW_CELL - size) / 2
-	draw_texture_rect(texture, Rect2(_preview_at(pos) + inset, Vector2(size, size)), false)
-
-
-# Every icon except the enemies: players, map markers, supplies and traps below the map, gear beside it.
-func _draw_legend() -> void:
-	for slot in range(4):
-		var at = Vector2(506 + slot * 119, 652)
-		_draw_player_sprite(self, slot, at, 2)
-		_label(at + Vector2(35, 20), "P%d" % (slot + 1), 16, PLAYER_COLORS[slot], true)
-	var markers = [["in", ENTRY, "入口"], ["up", CYAN, "上り階段"],
-		["gate", CYAN, "機密保管庫"], ["shop", GOLD, "販売端末"]]
-	for i in range(markers.size()):
-		var at = Vector2(506 + i * 119, 682)
-		_draw_marker(self, at, LEGEND_CELL, markers[i][1], markers[i][0])
-		_label(at + Vector2(35, 20), markers[i][2], 16)
-	_legend_icon(Vector2(508, 714), "pack", "回復パック")
-	_legend_icon(Vector2(627, 714), "gold", "G（お金）")
-	_legend_icon(Vector2(746, 714), "hole", Catalog.TRAPS.hole.name)
-	_legend_icon(Vector2(865, 714), "mine", Catalog.TRAPS.mine.name)
-	var traps = ["shock","net","warp","pit"]
-	for i in range(traps.size()):
-		var kind = traps[i]
-		_legend_icon(Vector2(508 + i * 119, 744), kind, Catalog.TRAPS[kind].name)
-	var y = 271
-	for group in [["武器", Catalog.WEAPONS], ["防具", Catalog.ARMORS]]:
-		_label(Vector2(998, y), group[0], 17, MUTED)
-		for i in range(group[1].size()):
-			_legend_icon(Vector2(998, y + 7 + i * 28), group[1][i], Catalog.gear(group[1][i]).name)
-		y += 256
-
-
-func _legend_icon(at: Vector2, id: String, title: String) -> void:
-	draw_texture_rect(icons[id], Rect2(at, Vector2(ICON_SIZE, ICON_SIZE) * 2), false)
-	_label(at + Vector2(33, 18), title, 16)
 
 
 # A through F run clockwise from the top. G is the middle bar.
@@ -750,7 +449,7 @@ func _draw_timer(top_right: Vector2, scale: float, milliseconds: int, tint: Colo
 				draw_colored_polygon(timer_segments[segment], tint)
 		if i == point:
 			draw_rect(Rect2(23, 28, 4, 4), tint)
-	draw_set_transform(draw_shift, 0, Vector2.ONE)
+	draw_set_transform(art.draw_shift, 0, Vector2.ONE)
 
 
 func _draw_status(area: Rect2) -> void:
@@ -759,72 +458,72 @@ func _draw_status(area: Rect2) -> void:
 	var right = area.end.x
 	var remaining = _milliseconds_left()
 	var fraction = min(1.0, float(remaining) / state.turn_ms)
-	var timer_color = GOLD if fraction < 0.25 else CYAN
-	_label(Vector2(x, y + 30), "%dF" % state.floor, 29, TEXT, true)
-	_label(Vector2(x + 72, y + 30), "/%dF" % state.depth, 14, MUTED, true)
+	var timer_color = ThemeData.GOLD if fraction < 0.25 else ThemeData.CYAN
+	art.label(Vector2(x, y + 30), "%dF" % state.floor, 29, ThemeData.TEXT, true)
+	art.label(Vector2(x + 72, y + 30), "/%dF" % state.depth, 14, ThemeData.MUTED, true)
 	_draw_timer(Vector2(right, y + 7), clamp((area.size.x - 125) / TIMER_WIDTH, 0.5, 0.75), remaining, timer_color)
-	draw_rect(Rect2(x, y + 39, area.size.x, 5), LINE)
+	draw_rect(Rect2(x, y + 39, area.size.x, 5), ThemeData.LINE)
 	draw_rect(Rect2(x, y + 39, area.size.x * fraction, 5), timer_color)
-	_label(Vector2(x, y + 63), _floor_rule(), 14, RED if state.floor == state.depth else MUTED)
-	_label(Vector2(x + 116, y + 63), "T%d/%d" % [state.turn, state.turn_limit], 13, MUTED, true)
-	_draw_player_sprite(self, state.slot, Vector2(x, y + 74), 2)
-	_label(Vector2(x + 36, y + 97), "P%d" % (state.slot + 1), 19, PLAYER_COLORS[state.slot], true)
-	_label(Vector2(x + 72, y + 97), "Lv%d" % state.level, 18, GOLD, true)
-	_label(Vector2(x + 126, y + 97), _xp_text(), 15, MUTED, true)
-	_label(Vector2(x, y + 127), "HP", 17, MUTED, true)
-	_label(Vector2(x + 34, y + 127), "%d / %d" % [state.hp, state.max_hp], 19, TEXT if state.hp * 3 > state.max_hp else RED, true)
-	draw_rect(Rect2(x, y + 135, area.size.x, 9), LINE)
-	draw_rect(Rect2(x, y + 135, round(area.size.x * state.hp / state.max_hp), 9), CYAN)
-	draw_rect(Rect2(x, y + 147, area.size.x, 3), LINE)
+	art.label(Vector2(x, y + 63), _floor_rule(), 14, ThemeData.RED if state.floor == state.depth else ThemeData.MUTED)
+	art.label(Vector2(x + 116, y + 63), "T%d/%d" % [state.turn, state.turn_limit], 13, ThemeData.MUTED, true)
+	art.draw_player_sprite(state.characters, self, state.slot, Vector2(x, y + 74), 2)
+	art.label(Vector2(x + 36, y + 97), "P%d" % (state.slot + 1), 19, ThemeData.PLAYER_COLORS[state.slot], true)
+	art.label(Vector2(x + 72, y + 97), "Lv%d" % state.level, 18, ThemeData.GOLD, true)
+	art.label(Vector2(x + 126, y + 97), _xp_text(), 15, ThemeData.MUTED, true)
+	art.label(Vector2(x, y + 127), "HP", 17, ThemeData.MUTED, true)
+	art.label(Vector2(x + 34, y + 127), "%d / %d" % [state.hp, state.max_hp], 19, ThemeData.TEXT if state.hp * 3 > state.max_hp else ThemeData.RED, true)
+	draw_rect(Rect2(x, y + 135, area.size.x, 9), ThemeData.LINE)
+	draw_rect(Rect2(x, y + 135, round(area.size.x * state.hp / state.max_hp), 9), ThemeData.CYAN)
+	draw_rect(Rect2(x, y + 147, area.size.x, 3), ThemeData.LINE)
 	var growth = 1.0 if state.xp_next == 0 else float(state.xp) / state.xp_next
-	draw_rect(Rect2(x, y + 147, round(area.size.x * growth), 3), GOLD)
+	draw_rect(Rect2(x, y + 147, round(area.size.x * growth), 3), ThemeData.GOLD)
 	# Skill points: the number at the right of the HP line, the bar under the experience bar.
 	var sp_text = "SP %d" % state.sp
-	_label(Vector2(right - _font(15, true).get_string_size(sp_text).x, y + 127), sp_text, 15, SP_COLOR, true)
-	draw_rect(Rect2(x, y + 152, area.size.x, 3), LINE)
+	art.label(Vector2(right - art.font(15, true).get_string_size(sp_text).x, y + 127), sp_text, 15, SP_COLOR, true)
+	draw_rect(Rect2(x, y + 152, area.size.x, 3), ThemeData.LINE)
 	draw_rect(Rect2(x, y + 152, round(area.size.x * state.sp / state.max_sp), 3), SP_COLOR)
 	# Belongings and gear in a column on the left, the eight stats as a chart on the right.
 	for part in [["gold", 160, "%d" % state.gold], ["pack", 185, "×%d" % state.packs],
 			[state.weapon, 210, "攻%d 射%d" % [state.atk, state.range]],
 			[state.armor, 235, "防%d%s" % [state.def, " 隠密" if state.stealth else ""]]]:
 		var at = Vector2(x, y + part[1])
-		draw_texture_rect(icons[part[0]], Rect2(at, Vector2(22, 22)), false)
-		_label(at + Vector2(26, 17), part[2], 15)
+		draw_texture_rect(art.icons[part[0]], Rect2(at, Vector2(22, 22)), false)
+		art.label(at + Vector2(26, 17), part[2], 15)
 	_draw_stat_chart(Vector2(right - 52, y + 212))
 	if not target_info.empty() and not equip_open:
 		var lines = _paragraph(Vector2(x, y + 278), target_info[0], area.size.x, 16, target_info[2], 3)
-		_paragraph(Vector2(x, y + 284 + lines * 21), target_info[1], area.size.x, 15, MUTED, 3)
+		_paragraph(Vector2(x, y + 284 + lines * 21), target_info[1], area.size.x, 15, ThemeData.MUTED, 3)
 		_draw_dpad(area)
 		return
 	var note = _floor_hint() if state.note.empty() else state.note
 	if state.hurt > 0:
 		note = "被ダメージ %d  %s" % [state.hurt, state.note]
-	_paragraph(Vector2(x, y + 278), note, area.size.x, 14, RED if state.hurt > 0 else MUTED, 1)
-	draw_line(Vector2(x, y + 286), Vector2(right, y + 286), LINE)
-	if state.order.size() > FULL_ROWS:
+	_paragraph(Vector2(x, y + 278), note, area.size.x, 14, ThemeData.RED if state.hurt > 0 else ThemeData.MUTED, 1)
+	draw_line(Vector2(x, y + 286), Vector2(right, y + 286), ThemeData.LINE)
+	if state.order.size() > ThemeData.FULL_ROWS:
 		var column = floor(area.size.x / 2)
 		for i in range(state.order.size()):
 			var slot = state.order[i]
 			var player = state.players[slot]
-			var color = PLAYER_COLORS[slot] if player.alive else MUTED
+			var color = ThemeData.PLAYER_COLORS[slot] if player.alive else ThemeData.MUTED
 			var at = Vector2(x + int(i / 8) * column, y + 299 + (i % 8) * 11)
-			_label(at, "P%d" % (slot + 1), 11, color, true)
-			_label(at + Vector2(26, 0), "%dF" % player.floor if player.alive else "脱落", 11, color if player.alive else RED, true)
+			art.label(at, "P%d" % (slot + 1), 11, color, true)
+			art.label(at + Vector2(26, 0), "%dF" % player.floor if player.alive else "脱落", 11, color if player.alive else ThemeData.RED, true)
 			if player.alive:
-				draw_circle(at + Vector2(column - 10, -4), 3, CYAN if state.decided[slot] else LINE)
-	for i in range(state.order.size() if state.order.size() <= FULL_ROWS else 0):
+				draw_circle(at + Vector2(column - 10, -4), 3, ThemeData.CYAN if state.decided[slot] else ThemeData.LINE)
+	for i in range(state.order.size() if state.order.size() <= ThemeData.FULL_ROWS else 0):
 		var slot = state.order[i]
 		var player = state.players[slot]
-		var color = PLAYER_COLORS[slot] if player.alive else MUTED
+		var color = ThemeData.PLAYER_COLORS[slot] if player.alive else ThemeData.MUTED
 		var row = y + 306 + i * 22
-		_draw_player_sprite(self, slot, Vector2(x, row - 13), 1)
-		_label(Vector2(x + 19, row), "P%d" % (slot + 1), 15, color, true)
-		_label(Vector2(x + 42, row), _fit_text(_standings_name(slot), 12, 70), 12, color)
-		_label(Vector2(x + 115, row), "%dF" % player.floor, 12, color, true)
-		_label(Vector2(x + 154, row), "Lv%d" % player.level if player.alive else "脱落", 12, color if player.alive else RED)
+		art.draw_player_sprite(state.characters, self, slot, Vector2(x, row - 13), 1)
+		art.label(Vector2(x + 19, row), "P%d" % (slot + 1), 15, color, true)
+		art.label(Vector2(x + 42, row), art.fit_text(_standings_name(slot), 12, 70), 12, color)
+		art.label(Vector2(x + 115, row), "%dF" % player.floor, 12, color, true)
+		art.label(Vector2(x + 154, row), "Lv%d" % player.level if player.alive else "脱落", 12, color if player.alive else ThemeData.RED)
 		if player.alive:
-			draw_circle(Vector2(right - 8, row - 5), 5, CYAN if state.decided[slot] else LINE)
-	draw_line(Vector2(x, y + 388), Vector2(right, y + 388), LINE)
+			draw_circle(Vector2(right - 8, row - 5), 5, ThemeData.CYAN if state.decided[slot] else ThemeData.LINE)
+	draw_line(Vector2(x, y + 388), Vector2(right, y + 388), ThemeData.LINE)
 	if not equip_open:
 		_draw_dpad(area)
 
@@ -840,27 +539,27 @@ func _draw_stat_chart(center: Vector2) -> void:
 		var spoke = Vector2(0, -1).rotated(TAU * i / STAT_CHART.size())
 		for ring in range(rings.size()):
 			rings[ring].append(center + spoke * radius * (ring + 1) / rings.size())
-		draw_line(center, center + spoke * radius, LINE)
+		draw_line(center, center + spoke * radius, ThemeData.LINE)
 		var share = clamp(float(state[key]) / STAT_CHART_FULL, 0.06, 1.0)
 		points.append(center + spoke * radius * share)
 		# The name over the value, in a block pushed out along the spoke.
 		var title = STAT_CHART[i][1]
 		var value = "%d" % state[key]
-		var font = _font(10, true)
+		var font = art.font(10, true)
 		var block = Vector2(max(font.get_string_size(title).x, font.get_string_size(value).x), 20)
 		var middle = center + spoke * (radius + 3) + spoke * block * 0.5
 		var top = middle.y - block.y * 0.5
-		_label(Vector2(middle.x - font.get_string_size(title).x / 2, top + 8).round(), title, 10,
-			GOLD if state[key] >= STAT_CHART_FULL else MUTED, true)
-		_label(Vector2(middle.x - font.get_string_size(value).x / 2, top + 18).round(), value, 10, TEXT, true)
+		art.label(Vector2(middle.x - font.get_string_size(title).x / 2, top + 8).round(), title, 10,
+			ThemeData.GOLD if state[key] >= STAT_CHART_FULL else ThemeData.MUTED, true)
+		art.label(Vector2(middle.x - font.get_string_size(value).x / 2, top + 18).round(), value, 10, ThemeData.TEXT, true)
 	for ring in rings:
 		ring.append(ring[0])
-		draw_polyline(PoolVector2Array(ring), LINE)
-	var fill = CYAN
+		draw_polyline(PoolVector2Array(ring), ThemeData.LINE)
+	var fill = ThemeData.CYAN
 	fill.a = 0.35
 	draw_colored_polygon(points, fill)
 	points.append(points[0])
-	draw_polyline(points, CYAN, 1.5)
+	draw_polyline(points, ThemeData.CYAN, 1.5)
 
 
 func _draw_dpad(area: Rect2) -> void:
@@ -874,7 +573,7 @@ func _draw_dpad(area: Rect2) -> void:
 		var at = center + direction * pitch
 		var bounds = Rect2(at - size / 2, size)
 		_touch_button(bounds, "", "", "step_%d" % i, state.hp > 0, false)
-		var color = CYAN if state.hp > 0 else LINE
+		var color = ThemeData.CYAN if state.hp > 0 else ThemeData.LINE
 		if diagonal:
 			# A right triangle with its corner toward the direction, as ◤ ◥ ◣ ◢.
 			var corner = at + direction * 7
@@ -903,7 +602,7 @@ func _draw_buttons(area: Rect2) -> void:
 	# Pointing at the skill button explains the skill in the status lines.
 	if Rect2(Vector2(area.end.x - size.x, top), size).has_point(pointer):
 		status = "%s  SP%d\n%s" % [skill.name, skill.sp, skill.desc]
-	_paragraph(area.position + Vector2(0, 66), status if alive else "試合終了まで待機", area.size.x, 17, CYAN, 3)
+	_paragraph(area.position + Vector2(0, 66), status if alive else "試合終了まで待機", area.size.x, 17, ThemeData.CYAN, 3)
 	var asking = OS.get_ticks_msec() < leave_until
 	var half = (area.size.x - 8) * 0.5
 	_touch_button(Rect2(area.position, Vector2(half, 36)), "チャット", "", "chat", true, false)
@@ -934,27 +633,27 @@ func _draw_buttons(area: Rect2) -> void:
 func _touch_button(bounds: Rect2, title: String, detail: String, intent: String, enabled: bool, strong: bool,
 		hotkey: String = "") -> void:
 	var held = enabled and bounds.has_point(pointer)
-	draw_rect(bounds, Color("#2b5063") if held else (Color("#1a3042") if enabled else DEEP))
-	draw_rect(bounds, CYAN if strong or held else LINE, false, 2)
+	draw_rect(bounds, Color("#2b5063") if held else (Color("#1a3042") if enabled else ThemeData.DEEP))
+	draw_rect(bounds, ThemeData.CYAN if strong or held else ThemeData.LINE, false, 2)
 	if not hotkey.empty() and not touch:
-		_label(bounds.position + Vector2(8, 20), hotkey, 14, CYAN if enabled else Color("#4d6379"))
+		art.label(bounds.position + Vector2(8, 20), hotkey, 14, ThemeData.CYAN if enabled else Color("#4d6379"))
 	var center = bounds.position + bounds.size * 0.5
 	var size = 18 if detail.empty() else 25
-	var width = _font(size).get_string_size(title).x
+	var width = art.font(size).get_string_size(title).x
 	# A long title takes a smaller size rather than touch the border.
 	while size > 16 and width > bounds.size.x - 16:
 		size -= 2
-		width = _font(size).get_string_size(title).x
-	_label(center + Vector2(-width * 0.5, 7 if detail.empty() else 2).round(), title, size, TEXT if enabled else Color("#4d6379"))
-	width = _font(14).get_string_size(detail).x
-	_label(center + Vector2(-width * 0.5, 28).round(), detail, 14, MUTED if enabled else Color("#4d6379"))
+		width = art.font(size).get_string_size(title).x
+	art.label(center + Vector2(-width * 0.5, 7 if detail.empty() else 2).round(), title, size, ThemeData.TEXT if enabled else Color("#4d6379"))
+	width = art.font(14).get_string_size(detail).x
+	art.label(center + Vector2(-width * 0.5, 28).round(), detail, 14, ThemeData.MUTED if enabled else Color("#4d6379"))
 	if enabled:
 		actions.append({"bounds": bounds, "intent": intent})
 
 
 # Wraps text to the width and returns the number of lines drawn.
 func _paragraph(at: Vector2, text: String, width: float, size: int, color: Color, max_lines: int) -> int:
-	var font = _font(size)
+	var font = art.font(size)
 	var lines = [""]
 	for letter in text:
 		if letter == "\n":
@@ -964,7 +663,7 @@ func _paragraph(at: Vector2, text: String, width: float, size: int, color: Color
 		else:
 			lines[-1] += letter
 	for i in range(min(max_lines, lines.size())):
-		_label(at + Vector2(0, i * (size + 5)), lines[i], size, color)
+		art.label(at + Vector2(0, i * (size + 5)), lines[i], size, color)
 	return lines.size()
 
 
@@ -1000,12 +699,12 @@ func _floor_hint() -> String:
 
 
 func _draw_equipment() -> void:
-	_panel(Rect2(BOARD - Vector2(1, 1), Vector2(750, 574)))
-	_label(Vector2(64, 204), "装備", 22, CYAN)
-	_label(Vector2(126, 204), "Lv%d  EXP %s   HP %d/%d" % [state.level, _xp_text(), state.hp, state.max_hp], 17, GOLD)
-	_label(Vector2(393, 204), "所持品 %d/%d   重量 %d/%d" % [state.bag.size(), Catalog.BAG_LIMIT, state.weight, state.capacity], 17, MUTED)
-	_label(Vector2(574, 204), "視%d SP%d/%d" % [state.sight, state.sp, state.max_sp], 15, CYAN)
-	_button(Rect2(672, 176, 120, 46), "閉じる", "equipment")
+	art.panel(Rect2(BOARD - Vector2(1, 1), Vector2(750, 574)))
+	art.label(Vector2(64, 204), "装備", 22, ThemeData.CYAN)
+	art.label(Vector2(126, 204), "Lv%d  EXP %s   HP %d/%d" % [state.level, _xp_text(), state.hp, state.max_hp], 17, ThemeData.GOLD)
+	art.label(Vector2(393, 204), "所持品 %d/%d   重量 %d/%d" % [state.bag.size(), Catalog.BAG_LIMIT, state.weight, state.capacity], 17, ThemeData.MUTED)
+	art.label(Vector2(574, 204), "視%d SP%d/%d" % [state.sight, state.sp, state.max_sp], 15, ThemeData.CYAN)
+	art.button(Rect2(672, 176, 120, 46), "閉じる", "equipment")
 	_draw_equipped(Rect2(64, 224, 352, 52), "武器", state.weapon)
 	_draw_equipped(Rect2(428, 224, 352, 52), "防具", state.armor)
 	var stats = [
@@ -1018,41 +717,41 @@ func _draw_equipment() -> void:
 		var stat = stats[index]
 		var x = 64 + (index % 4) * 182
 		var y = 301 + int(index / 4) * 26
-		_label(Vector2(x, y), "%s %d" % [stat[0], stat[1]], 16, CYAN, true)
-		_label(Vector2(x + 72, y), stat[2], 16)
+		art.label(Vector2(x, y), "%s %d" % [stat[0], stat[1]], 16, ThemeData.CYAN, true)
+		art.label(Vector2(x + 72, y), stat[2], 16)
 	for i in range(Catalog.BAG_LIMIT):
 		var bounds = Rect2(BAG_ROW + Vector2(0, i * BAG_ROW_STEP), Vector2(716, 60))
-		draw_rect(bounds, DEEP)
-		draw_rect(bounds, LINE, false)
+		draw_rect(bounds, ThemeData.DEEP)
+		draw_rect(bounds, ThemeData.LINE, false)
 		var at = bounds.position
 		if i >= state.bag.size():
-			_label(at + Vector2(62, 36), "空き", 17, LINE)
+			art.label(at + Vector2(62, 36), "空き", 17, ThemeData.LINE)
 			continue
 		var id = state.bag[i]
 		var item = Catalog.gear(id)
-		draw_texture_rect(icons[id], Rect2(at + Vector2(12, 12), Vector2(36, 36)), false)
-		_label(at + Vector2(62, 25), item.name, 18)
+		draw_texture_rect(art.icons[id], Rect2(at + Vector2(12, 12), Vector2(36, 36)), false)
+		art.label(at + Vector2(62, 25), item.name, 18)
 		var allowed = state.str >= Catalog.required_str(id)
-		_label(at + Vector2(62, 49), _fit_text(item.desc, 15, 321), 15, MUTED)
-		_label(at + Vector2(390, 49), _weight_text(id), 15, MUTED if allowed else RED)
+		art.label(at + Vector2(62, 49), art.fit_text(item.desc, 15, 321), 15, ThemeData.MUTED)
+		art.label(at + Vector2(390, 49), _weight_text(id), 15, ThemeData.MUTED if allowed else ThemeData.RED)
 		var x = at.x + 246
 		for part in _gear_comparison(id):
-			_label(Vector2(x, at.y + 25), part[0], 16, part[1])
-			x += _font(16).get_string_size(part[0]).x + 10
+			art.label(Vector2(x, at.y + 25), part[0], 16, part[1])
+			x += art.font(16).get_string_size(part[0]).x + 10
 		var grow = 10
-		_button(Rect2(at + Vector2(528, 11), Vector2(78, 38)).grow_individual(6, grow, 0, grow), "装備", "equip_%d" % i, false, state.hp > 0 and allowed)
-		_button(Rect2(at + Vector2(614, 11), Vector2(90, 38)).grow_individual(0, grow, 6, grow), "捨てる", "drop_%d" % i, false, state.hp > 0)
+		art.button(Rect2(at + Vector2(528, 11), Vector2(78, 38)).grow_individual(6, grow, 0, grow), "装備", "equip_%d" % i, false, state.hp > 0 and allowed)
+		art.button(Rect2(at + Vector2(614, 11), Vector2(90, 38)).grow_individual(0, grow, 6, grow), "捨てる", "drop_%d" % i, false, state.hp > 0)
 
 
 func _draw_equipped(bounds: Rect2, title: String, id: String) -> void:
-	draw_rect(bounds, DEEP)
-	draw_rect(bounds, CYAN, false)
+	draw_rect(bounds, ThemeData.DEEP)
+	draw_rect(bounds, ThemeData.CYAN, false)
 	var at = bounds.position
-	draw_texture_rect(icons[id], Rect2(at + Vector2(8, 6), Vector2(40, 40)), false)
-	_label(at + Vector2(56, 21), title, 15, MUTED)
-	_label(at + Vector2(98, 21), Catalog.gear(id).name, 17)
+	draw_texture_rect(art.icons[id], Rect2(at + Vector2(8, 6), Vector2(40, 40)), false)
+	art.label(at + Vector2(56, 21), title, 15, ThemeData.MUTED)
+	art.label(at + Vector2(98, 21), Catalog.gear(id).name, 17)
 	var stats = "攻撃%d  射程%d" % [state.atk, state.range] if id == state.weapon else _gear_stats(id)
-	_label(at + Vector2(56, 43), stats + "   重量%d" % Catalog.weight(id), 15, MUTED)
+	art.label(at + Vector2(56, 43), stats + "   重量%d" % Catalog.weight(id), 15, ThemeData.MUTED)
 
 
 func _weight_text(id: String) -> String:
@@ -1092,10 +791,10 @@ func _gear_comparison(id: String) -> Array:
 			text = "HP+%d" % item.hp
 		if change != 0:
 			text += "(%+d)" % change
-		parts.append([text, CYAN if change > 0 else (RED if change < 0 else MUTED)])
+		parts.append([text, ThemeData.CYAN if change > 0 else (ThemeData.RED if change < 0 else ThemeData.MUTED)])
 	if item.slot == "armor" and (item.stealth or current.stealth):
 		parts.append(["隠密" if item.stealth else "隠密なし",
-			MUTED if item.stealth == current.stealth else (CYAN if item.stealth else RED)])
+			ThemeData.MUTED if item.stealth == current.stealth else (ThemeData.CYAN if item.stealth else ThemeData.RED)])
 	return parts
 
 
@@ -1117,41 +816,27 @@ func _hover_info(tile: Vector2) -> Array:
 			var text = "%03d [%s] %s%s HP%d/%d 攻%d 防%d AGI%d EXP%d" % [
 				actor.kind, info.type, "★" if actor.gate else "", info.name, actor.hp, actor.max_hp,
 				actor.power, actor.def, actor.agi, actor.xp]
-			return [text, info.skill + "  " + info.desc, RED]
+			return [text, info.skill + "  " + info.desc, ThemeData.RED]
 		if actor.id != state.slot:
-			return ["P%d %s   Lv%d   HP %d" % [actor.id + 1, _nickname(actor.id), actor.level, actor.hp], "%s（%s）   %s（%s）" % [
+			return ["P%d %s   Lv%d   HP %d" % [actor.id + 1, art.nickname(state, actor.id), actor.level, actor.hp], "%s（%s）   %s（%s）" % [
 				Catalog.gear(actor.weapon).name, _gear_stats(actor.weapon),
-				Catalog.gear(actor.armor).name, _gear_stats(actor.armor)], PLAYER_COLORS[actor.id]]
+				Catalog.gear(actor.armor).name, _gear_stats(actor.armor)], ThemeData.PLAYER_COLORS[actor.id]]
 	for item in state.loot:
 		if item.pos == tile:
 			if item.kind == "gear":
-				return ["%s   %s" % [_loot_name(item), _gear_stats(item.gear) + "  " + _weight_text(item.gear)], Catalog.gear(item.gear).desc, GOLD]
-			return [_loot_name(item), "HPを%d回復する。" % Catalog.pack_heal(state.max_hp) if item.kind == "pack" else "販売端末で使えるお金。", GOLD]
+				return ["%s   %s" % [_loot_name(item), _gear_stats(item.gear) + "  " + _weight_text(item.gear)], Catalog.gear(item.gear).desc, ThemeData.GOLD]
+			return [_loot_name(item), "HPを%d回復する。" % Catalog.pack_heal(state.max_hp) if item.kind == "pack" else "販売端末で使えるお金。", ThemeData.GOLD]
 	for trap in state.traps:
 		if trap.pos == tile:
-			return [Catalog.TRAPS[trap.kind].name, Catalog.TRAPS[trap.kind].desc, RED]
+			return [Catalog.TRAPS[trap.kind].name, Catalog.TRAPS[trap.kind].desc, ThemeData.RED]
 	return []
 
 
 # Truncate only the rendered label. The profile and match keep the full name.
-func _fit_text(value: String, size: int, width: float) -> String:
-	var font = _font(size)
-	if font.get_string_size(value).x <= width:
-		return value
-	var end = value.length() - 1
-	while end > 0 and font.get_string_size(value.left(end) + "…").x > width:
-		end -= 1
-	return value.left(end) + "…"
-
-
-func _nickname(slot: int) -> String:
-	return "" if state.names[slot] == "P%d" % (slot + 1) else state.names[slot]
-
-
 func _standings_name(slot: int) -> String:
 	if state.players[slot].cpu:
 		return "CPU"
-	var nickname = _nickname(slot)
+	var nickname = art.nickname(state, slot)
 	return "自分" if nickname.empty() and slot == state.slot else nickname
 
 
@@ -1173,14 +858,14 @@ func _draw_popup() -> void:
 		return
 	if state.empty() or state.finished or equip_open or candidates.empty():
 		return
-	canvas = popup_layer
+	art.begin_popup(popup_layer, pointer)
 	var bounds = _candidate_bounds()
-	_panel(bounds)
-	_label(bounds.position + Vector2(15, 31), "対象を選択", 20, CYAN)
+	art.panel(bounds)
+	art.label(bounds.position + Vector2(15, 31), "対象を選択", 20, ThemeData.CYAN)
 	for i in range(candidates.size()):
 		var width = bounds.size.x - 28
-		_button(_candidate_row(i), _fit_text(candidates[i].label, 20, width - 26), "candidate_%d" % i)
-	canvas = null
+		art.button(_candidate_row(i), art.fit_text(candidates[i].label, 20, width - 26), "candidate_%d" % i)
+	art.begin(self, actions, pointer)
 
 
 func _choosing_growth() -> bool:
@@ -1189,28 +874,28 @@ func _choosing_growth() -> bool:
 
 # The level-up pick: each stat sits where its spoke points on the status chart, under its movement key.
 func _draw_growth() -> void:
-	canvas = popup_layer
+	art.begin_popup(popup_layer, pointer)
 	var bounds = _growth_bounds()
-	_panel(bounds)
-	_label(bounds.position + Vector2(15, 30), "レベルアップ  上げる能力を選択", 19, GOLD)
+	art.panel(bounds)
+	art.label(bounds.position + Vector2(15, 30), "レベルアップ  上げる能力を選択", 19, ThemeData.GOLD)
 	for i in range(GROWTH_STEPS.size()):
 		var cell = _growth_cell(GROWTH_STEPS[i])
 		var key = STAT_CHART[i][0]
-		_button(cell, "", "grow_%d" % i)
-		_label(cell.position + Vector2(6, 17), GROWTH_KEYS[i], 13, MUTED, true)
-		_label(cell.position + Vector2(30, 28), STAT_CHART[i][1], 18, CYAN, true)
+		art.button(cell, "", "grow_%d" % i)
+		art.label(cell.position + Vector2(6, 17), GROWTH_KEYS[i], 13, ThemeData.MUTED, true)
+		art.label(cell.position + Vector2(30, 28), STAT_CHART[i][1], 18, ThemeData.CYAN, true)
 		var value = "%d → %d" % [state[key], state[key] + Catalog.LEVEL_POINTS]
-		_label(cell.position + Vector2(round((cell.size.x - _font(15, true).get_string_size(value).x) / 2), 52), value, 15, TEXT, true)
+		art.label(cell.position + Vector2(round((cell.size.x - art.font(15, true).get_string_size(value).x) / 2), 52), value, 15, ThemeData.TEXT, true)
 	var middle = _growth_cell(Vector2.ZERO)
-	_label(middle.position + Vector2(18, 26), "残り%d" % state.points, 17, GOLD)
-	_label(middle.position + Vector2(8, 50), "時間切れで", 13, MUTED)
-	_label(middle.position + Vector2(8, 66), "ランダム", 13, MUTED)
-	canvas = null
+	art.label(middle.position + Vector2(18, 26), "残り%d" % state.points, 17, ThemeData.GOLD)
+	art.label(middle.position + Vector2(8, 50), "時間切れで", 13, ThemeData.MUTED)
+	art.label(middle.position + Vector2(8, 66), "ランダム", 13, ThemeData.MUTED)
+	art.begin(self, actions, pointer)
 
 
 func _growth_bounds() -> Rect2:
 	var size = Vector2(3 * 104 + 24, 3 * 76 + 54)
-	return Rect2((board + (view * CELL - size) * 0.5).round(), size)
+	return Rect2((board + (view * ThemeData.CELL - size) * 0.5).round(), size)
 
 
 func _growth_cell(direction: Vector2) -> Rect2:
@@ -1234,46 +919,27 @@ func _grow(direction: Vector2) -> void:
 
 func _candidate_bounds() -> Rect2:
 	var size = Vector2(360, 55 + candidates.size() * 50)
-	return Rect2((board + (view * CELL - size) * 0.5).round(), size)
+	return Rect2((board + (view * ThemeData.CELL - size) * 0.5).round(), size)
 
 
 func _load_player_sprites() -> void:
 	for character in Catalog.CHARACTERS:
-		player_sprites.append(PixelArt.player_views(character[1]))
-
-
-func _draw_player_sprite(canvas: CanvasItem, slot: int, position: Vector2, scale: int,
-		facing: Vector2 = Vector2.DOWN, frame: int = 0, tint: Color = Color.white) -> void:
-	var size = PLAYER_SPRITE_SIZE * scale
-	var bounds = Rect2(position, Vector2(size, size))
-	var lineup = state.characters if not state.empty() else _menu_characters()
-	_draw_character(canvas, lineup[slot], bounds, facing, frame, tint)
-
-
-# One of the eight views: a facing is a step to a touching tile, or none at all.
-static func _view(facing: Vector2) -> Vector2:
-	var view = Vector2(sign(facing.x), sign(facing.y))
-	return Vector2.DOWN if view == Vector2.ZERO else view
-
-
-func _draw_character(canvas: CanvasItem, id: int, bounds: Rect2, facing: Vector2, frame: int,
-		tint: Color = Color.white) -> void:
-	canvas.draw_texture_rect(player_sprites[id][_view(facing)][frame], bounds, false, tint)
+		art.player_sprites.append(PixelArt.player_views(character[1]))
 
 
 func _create_map() -> void:
 	board_view = Control.new()
 	board_view.rect_position = board
-	board_view.rect_size = view * CELL
+	board_view.rect_size = view * ThemeData.CELL
 	board_view.rect_clip_content = true
 	board_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(board_view)
 	tilemap = TileMap.new()
-	tilemap.cell_size = Vector2(CELL, CELL)
+	tilemap.cell_size = Vector2(ThemeData.CELL, ThemeData.CELL)
 	tilemap.tile_set = TileSet.new()
-	for id in range(TILE_COLORS.size()):
+	for id in range(ThemeData.TILE_COLORS.size()):
 		tilemap.tile_set.create_tile(id)
-		tilemap.tile_set.tile_set_region(id, Rect2(0, 0, CELL, CELL))
+		tilemap.tile_set.tile_set_region(id, Rect2(0, 0, ThemeData.CELL, ThemeData.CELL))
 	board_view.add_child(tilemap)
 	overlay = Node2D.new()
 	overlay.connect("draw", self, "_draw_board")
@@ -1290,22 +956,22 @@ func _create_map() -> void:
 
 # Draws the map and preview tiles in the colors of the current display mode.
 func _update_tiles() -> void:
-	for id in range(TILE_COLORS.size()):
-		tilemap.tile_set.tile_set_texture(id, _tile_texture(id, CELL, session.monochrome))
+	for id in range(ThemeData.TILE_COLORS.size()):
+		tilemap.tile_set.tile_set_texture(id, _tile_texture(id, ThemeData.CELL, session.monochrome))
 	# The preview shows the visible wall and floor tiles.
-	preview_tiles.clear()
+	menu.preview_tiles.clear()
 	for id in range(2):
-		preview_tiles.append(_tile_texture(id, PREVIEW_CELL, session.monochrome))
+		menu.preview_tiles.append(_tile_texture(id, ThemeData.PREVIEW_CELL, session.monochrome))
 
 
 func _tile_texture(id: int, size: int, mono: bool = false) -> ImageTexture:
-	var colors = MONO_TILE_COLORS[id] if mono else TILE_COLORS[id]
+	var colors = ThemeData.MONO_TILE_COLORS[id] if mono else ThemeData.TILE_COLORS[id]
 	var image = Image.new()
 	image.create(size, size, false, Image.FORMAT_RGBA8)
 	image.fill(Color("#0d1b2b"))
 	image.fill_rect(Rect2(1, 1, size - 2, size - 2), colors[0])
-	var inset = 4 if size > LEGEND_CELL else 3
-	var line = 2 if size > LEGEND_CELL else 1
+	var inset = 4 if size > ThemeData.LEGEND_CELL else 3
+	var line = 2 if size > ThemeData.LEGEND_CELL else 1
 	if mono and id == 3:
 		image.lock()
 		for y in range(1, size - 1):
@@ -1325,36 +991,42 @@ func _tile_texture(id: int, size: int, mono: bool = false) -> ImageTexture:
 
 
 func _draw_board() -> void:
-	BoardRenderer.draw_board(self)
-
-
-# Covers the board outside the player's sight window: as many rows as the sight reaches above and below,
-# and columns in the board's proportion, the part the map used to be zoomed to.
-func _draw_sight_mask() -> void:
-	var window = _sight_window()
-	var whole = Rect2(board, view / map_zoom * CELL).grow(CELL)
-	for part in [Rect2(whole.position, Vector2(whole.size.x, window.position.y - whole.position.y)),
-			Rect2(whole.position.x, window.end.y, whole.size.x, whole.end.y - window.end.y),
-			Rect2(whole.position.x, window.position.y, window.position.x - whole.position.x, window.size.y),
-			Rect2(window.end.x, window.position.y, whole.end.x - window.end.x, window.size.y)]:
-		if part.size.x > 0 and part.size.y > 0:
-			overlay.draw_rect(part, DEEP)
+	if state.empty() or state.finished:
+		return
+	var tile = _mouse_tile()
+	var attacking = false
+	var route = []
+	var color = ThemeData.GOLD if walk_blocked else ThemeData.CYAN
+	if state.hp > 0 and candidates.empty():
+		attacking = not _attack_options(tile).empty()
+		if not walk_route.empty():
+			route = walk_route
+		elif not attacking and _points_to_floor(tile):
+			route = _plan_route(tile)
+			color = Color(0.38, 0.91, 0.84, 0.64)
+	map_renderer.state = state
+	map_renderer.board = board
+	map_renderer.view = view
+	map_renderer.camera = camera
+	map_renderer.map_transform = map_transform
+	map_renderer.player_facing = player_facing
+	map_renderer.draw_board(tile, attacking, route, color, _turn_elapsed(), _sight_window(), log_rows)
 
 
 # The unmasked part of the board, in the same coordinates as _tile_origin.
 func _sight_window() -> Rect2:
-	var half = Vector2(view.x / view.y, 1) * (state.sight + 0.5) * CELL
-	var center = board + sight_focus + Vector2(CELL, CELL) * 0.5 - camera
+	var half = Vector2(view.x / view.y, 1) * (state.sight + 0.5) * ThemeData.CELL
+	var center = board + sight_focus + Vector2(ThemeData.CELL, ThemeData.CELL) * 0.5 - camera
 	return Rect2(center - half, half * 2)
 
 
 # Cache wrapped lines when a turn or a chat message arrives.
 func _wrap_log() -> void:
 	log_rows.clear()
-	var font = _font(15)
-	var width = min(480, view.x * CELL - 24)
+	var font = art.font(15)
+	var width = min(480, view.x * ThemeData.CELL - 24)
 	for entry in state.log:
-		var tint = PLAYER_COLORS[entry.slot] if entry.slot >= 0 else TEXT
+		var tint = ThemeData.PLAYER_COLORS[entry.slot] if entry.slot >= 0 else ThemeData.TEXT
 		var row = ""
 		for ch in entry.text:
 			if font.get_string_size(row + ch).x > width:
@@ -1366,183 +1038,6 @@ func _wrap_log() -> void:
 		log_rows.pop_front()
 
 
-func _draw_log() -> void:
-	var font = _font(15)
-	var at = board + Vector2(12, view.y * CELL - 8 - log_rows.size() * 21)
-	for row in log_rows:
-		var width = font.get_string_size(row[0]).x
-		overlay.draw_rect(Rect2(at - Vector2(6, 0), Vector2(width + 12, 21)), Color(DEEP.r, DEEP.g, DEEP.b, 0.76))
-		overlay.draw_string(font, at + Vector2(0, 16), row[0], row[1])
-		at.y += 21
-
-
-# Supplies are drawn before the actors, so whoever stands on them covers them.
-func _draw_loot() -> void:
-	var piles = {}
-	for item in state.loot:
-		if not piles.has(item.pos):
-			piles[item.pos] = []
-		piles[item.pos].append(item)
-	for tile in piles:
-		var pile = piles[tile]
-		if pile.size() == 1:
-			_draw_icon(pile[0], _tile_origin(tile) + Vector2(10, 10), 2)
-			continue
-		for i in range(min(3, pile.size())):
-			_draw_icon(pile[i], _tile_origin(tile) + Vector2(3 + i * 13, 31), 1)
-
-
-func _loot_icon(item: Dictionary) -> Texture:
-	return icons[item.gear if item.kind == "gear" else item.kind]
-
-
-func _draw_icon(item: Dictionary, at: Vector2, scale: int) -> void:
-	overlay.draw_texture_rect(_loot_icon(item), Rect2(at, Vector2(ICON_SIZE, ICON_SIZE) * scale), false)
-
-
-func _draw_walk_route(route: Array, tint: Color) -> void:
-	if route.empty():
-		return
-	var offset = Vector2(CELL, CELL) * 0.5
-	var start = _tile_origin(state.pos) + offset
-	for tile in route:
-		var finish = _tile_origin(tile) + offset
-		var step = (finish - start).normalized()
-		var tip = finish - step * 6
-		var wing = Vector2(-step.y, step.x) * 6
-		overlay.draw_line(start, tip, DEEP, 5)
-		overlay.draw_line(start, tip, tint, 2)
-		overlay.draw_line(tip, tip - step * 7 + wing, tint, 2)
-		overlay.draw_line(tip, tip - step * 7 - wing, tint, 2)
-		start = finish
-	var target = Rect2(_tile_origin(route.back()) + Vector2(3, 3), Vector2(CELL - 6, CELL - 6))
-	overlay.draw_rect(target, tint, false, 1.5)
-
-
-func _draw_marker(canvas: CanvasItem, origin: Vector2, size: int, color: Color, kind: String) -> void:
-	var width = ICON_SIZE * int(size / ICON_SIZE)
-	var at = origin + Vector2.ONE * ((size - width) / 2)
-	var tint = Color.white
-	if (kind == "gate" or kind == "up") and color != CYAN:
-		tint = Color(0.46, 0.52, 0.56)
-	canvas.draw_texture_rect(icons[kind], Rect2(at, Vector2.ONE * width), false, tint)
-	if size == CELL:
-		for actor in state.actors:
-			if not actor.npc and _tile_origin(actor.pos) == origin:
-				return
-		canvas.draw_rect(Rect2(origin + Vector2(3, 3), Vector2(38, 38)), color, false, 1.5)
-
-
-func _draw_enemy(actor: Dictionary, elapsed: float) -> void:
-	var center = _tile_origin(actor.pos) + Vector2(22, 22)
-	if actor.dead:
-		if elapsed < BLAST_SECONDS:
-			var progress = elapsed / BLAST_SECONDS
-			overlay.draw_circle(center, 6 + 14 * progress, Color(1.0, 0.79, 0.47, 0.8 * (1.0 - progress)))
-			for i in range(8):
-				var ray = Vector2.RIGHT.rotated(i * PI / 4)
-				overlay.draw_line(center + ray * (6 + 12 * progress), center + ray * (10 + 14 * progress), RED, 2)
-		return
-	var scale = 2.5 if actor.gate else 2.0
-	var view = _view(actor.facing)
-	var frames = enemy_sprites[actor.kind].get(view, enemy_sprites[actor.kind][Vector2.DOWN])
-	var size = frames[0].get_width() * scale
-	var pose = ActorAnimation.enemy_pose(actor, elapsed, state.visible, CELL)
-	center += pose.offset
-	var frame = pose.frame
-	overlay.draw_circle(center, size * 0.5, Color(1.0, 0.46, 0.53, 0.16))
-	var tint = GOLD if actor.gate and frame == 0 else Color.white
-	overlay.draw_texture_rect(frames[frame],
-		Rect2(center - Vector2(size, size) * 0.5, Vector2(size, size)), false, tint)
-	if pose.attacking and actor.ranged:
-		_draw_beam(center, _tile_origin(actor.strike) + Vector2(22, 22), RED)
-	if actor.gate:
-		overlay.draw_string(_font(15),center+Vector2(-19,-8),"★",GOLD)
-	if actor.hp < actor.max_hp or actor.gate:
-		var bar = Rect2(_tile_origin(actor.pos) + Vector2(6, 39), Vector2(32, 3))
-		overlay.draw_rect(bar, DEEP)
-		overlay.draw_rect(Rect2(bar.position, Vector2(32.0 * actor.hp / actor.max_hp, 3)), RED)
-
-
-func _draw_beam(from: Vector2, to: Vector2, tint: Color) -> void:
-	overlay.draw_line(from, to, tint, 5)
-	overlay.draw_line(from, to, TEXT, 2)
-	overlay.draw_circle(to, 6, tint)
-
-
-func _draw_hits(actor: Dictionary, elapsed: float) -> void:
-	if not actor.npc and actor.leveled and elapsed < LEVEL_UP_SECONDS:
-		var top = map_transform.xform(_tile_origin(actor.pos) + Vector2(22, 0)) + Vector2(-30, -16 - 12.0 * elapsed / LEVEL_UP_SECONDS)
-		overlay.draw_string(_font(14, true), top + Vector2(1, 1), "LEVEL UP", BG)
-		overlay.draw_string(_font(14, true), top, "LEVEL UP", CYAN)
-	if actor.hurt <= 0 or elapsed >= DAMAGE_SECONDS:
-		return
-	var rise = 14.0 * elapsed / DAMAGE_SECONDS
-	var at = map_transform.xform(_tile_origin(actor.pos) + Vector2(25, 16 if actor.npc else 25)) - Vector2(0, rise)
-	overlay.draw_string(_font(17, true), at + Vector2(1, 1), "-%d" % actor.hurt, BG)
-	overlay.draw_string(_font(17, true), at, "-%d" % actor.hurt, GOLD if actor.npc else RED)
-
-
-func _draw_player(actor: Dictionary, elapsed: float) -> Rect2:
-	var scale = 2
-	var size = Vector2(PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE) * scale
-	var pose = ActorAnimation.player_pose(actor, elapsed, scale, state.turn, CELL, OS.get_ticks_msec())
-	var at = _tile_origin(actor.pos) + Vector2(22, 22) - size * 0.5 + pose.offset
-	_draw_player_sprite(overlay, actor.id, at, scale, player_facing if actor.id == state.slot else actor.facing, pose.frame,
-		GHOST_TINT if actor.get("ghost", false) else Color.white)
-	if pose.strike:
-		_draw_strike(at + size * 0.5, actor, scale)
-	return Rect2(at, size)
-
-
-# Keep the full name visible, stacking labels when nearby players share a row.
-func _name_bounds(sprite: Rect2, nickname: String, occupied: Array) -> Rect2:
-	var width = ceil(player_name_font.get_string_size(nickname).x) + 4
-	var center = sprite.position.x + sprite.size.x * 0.5
-	var x = clamp(round(center - width * 0.5), board.x, board.x + view.x * CELL - width)
-	var bounds = Rect2(x, sprite.position.y - 16, width, 16)
-	for direction in [-1, 1]:
-		if direction == 1:
-			bounds.position.y = sprite.end.y
-		while bounds.position.y >= board.y and bounds.end.y <= board.y + view.y * CELL:
-			var clear = true
-			for other in occupied:
-				if bounds.intersects(other):
-					bounds.position.y = other.position.y - bounds.size.y if direction < 0 else other.end.y
-					clear = false
-					break
-			if clear:
-				return bounds
-	return bounds
-
-
-func _draw_strike(center: Vector2, actor: Dictionary, scale: int) -> void:
-	var tint = PLAYER_COLORS[actor.id]
-	var facing = actor.facing
-	var target = _tile_origin(actor.strike) + Vector2(22, 22)
-	match Catalog.gear(actor.weapon).fx:
-		"shot":
-			_draw_beam(center + facing * 7 * scale, target, tint)
-		"thrust":
-			var tip = target if actor.strike != actor.pos else center + facing * 14 * scale
-			overlay.draw_line(center + facing * 5 * scale, tip, tint, 2 * scale)
-			overlay.draw_line(tip - facing * 8 * scale, tip, TEXT, scale)
-		"smash":
-			var impact = center + facing * 12 * scale
-			overlay.draw_arc(impact, 5 * scale, 0, TAU, 16, tint, 2 * scale)
-			overlay.draw_circle(impact, 2 * scale, TEXT)
-		_:
-			var side = Vector2(-facing.y, facing.x)
-			var points = PoolVector2Array([
-				center + (facing * 5 - side * 6) * scale,
-				center + (facing * 10 - side * 2) * scale,
-				center + (facing * 11 + side * 3) * scale,
-				center + (facing * 7 + side * 7) * scale
-			])
-			overlay.draw_polyline(points, tint, 2 * scale)
-			overlay.draw_line(points[1], points[2], TEXT, scale)
-
-
 func _turn_elapsed() -> float:
 	return float(OS.get_ticks_msec() - received_at + state.turn_ms - state.milliseconds) / 1000.0
 
@@ -1551,10 +1046,10 @@ func _turn_elapsed() -> float:
 func _scroll_board() -> void:
 	if state.empty() or state.finished:
 		return
-	var focus = state.pos * CELL
+	var focus = state.pos * ThemeData.CELL
 	for actor in state.actors:
-		if not actor.npc and actor.id == state.slot and actor.motion == MatchGame.MOTION_WALK:
-			focus += ActorAnimation.player_pose(actor, _turn_elapsed(), 2, state.turn, CELL, OS.get_ticks_msec()).offset
+		if not actor.npc and actor.id == state.slot and actor.motion == Catalog.MOTION_WALK:
+			focus += ActorAnimation.player_pose(actor, _turn_elapsed(), 2, state.turn, ThemeData.CELL, OS.get_ticks_msec()).offset
 	sight_focus = focus
 	# Scale terrain and sprites around the board origin, leaving the HUD unchanged. The scale always fits
 	# the widest sight, so it stays put as the sight changes; _draw_sight_mask hides what lies beyond.
@@ -1562,30 +1057,30 @@ func _scroll_board() -> void:
 	map_transform = Transform2D.IDENTITY.scaled(Vector2.ONE * map_zoom)
 	map_transform.origin = board * (1.0 - map_zoom)
 	var span = view / map_zoom
-	var limit = (Vector2(Dungeon.WIDTH, Dungeon.HEIGHT) - span) * CELL
-	camera = focus - (span - Vector2.ONE) * 0.5 * CELL
+	var limit = (Vector2(Dungeon.WIDTH, Dungeon.HEIGHT) - span) * ThemeData.CELL
+	camera = focus - (span - Vector2.ONE) * 0.5 * ThemeData.CELL
 	camera = Vector2(clamp(camera.x, 0, limit.x), clamp(camera.y, 0, limit.y))
 	tilemap.scale = Vector2.ONE * map_zoom
 	tilemap.position = -camera * map_zoom
 
 
 func _tile_origin(pos: Vector2) -> Vector2:
-	return board + pos * CELL - camera
+	return Layout.tile_origin(board, pos, camera)
 
 
 func _mouse_tile() -> Vector2:
-	if not Rect2(board, view * CELL).has_point(pointer):
+	if not Rect2(board, view * ThemeData.CELL).has_point(pointer):
 		return Vector2(-1, -1)
-	var point = ((pointer - board) / map_zoom + camera) / CELL
+	var point = ((pointer - board) / map_zoom + camera) / ThemeData.CELL
 	var tile = Vector2(floor(point.x), floor(point.y))
 	# Tiles under the sight mask cannot be pointed at.
-	if not _sight_window().has_point(_tile_origin(tile) + Vector2(CELL, CELL) * 0.5):
+	if not _sight_window().has_point(_tile_origin(tile) + Vector2(ThemeData.CELL, ThemeData.CELL) * 0.5):
 		return Vector2(-1, -1)
 	return tile
 
 
 func _actor_hitbox(tile: Vector2) -> Rect2:
-	return Rect2(_tile_origin(tile), Vector2(CELL, CELL))
+	return Rect2(_tile_origin(tile), Vector2(ThemeData.CELL, ThemeData.CELL))
 
 
 func _attack_options(tile: Vector2) -> Array:
@@ -1607,7 +1102,7 @@ func _targets_at(tile: Vector2) -> Array:
 func _actor_label(actor: Dictionary) -> String:
 	if actor.npc:
 		return "攻撃　%s" % Catalog.Book.info(actor.kind).name
-	return "攻撃　P%d %s" % [actor.id + 1, _nickname(actor.id)]
+	return "攻撃　P%d %s" % [actor.id + 1, art.nickname(state, actor.id)]
 
 
 func _points_to_floor(tile: Vector2) -> bool:
@@ -1768,7 +1263,7 @@ func _sync_fields() -> void:
 	code_field.visible = show_fields
 	var lobby_host = state.empty() and _is_lobby_host()
 	depth_field.visible = lobby_host or (state.empty() and menu_tab == "solo" and session.mode == "menu")
-	depth_field.rect_position.y = LOBBY_DEPTH_TOP + 34 if lobby_host else SOLO_DEPTH_TOP + 34
+	depth_field.rect_position.y = ThemeData.LOBBY_DEPTH_TOP + 34 if lobby_host else ThemeData.SOLO_DEPTH_TOP + 34
 	if depth_field.visible and not depth_field.has_focus():
 		depth_field.text = str(session.lobby.depth if lobby_host else local_depth)
 
@@ -1805,8 +1300,41 @@ func _sync_board() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not _server_only and session != null:
-		Controls.handle(self, event)
+	if _server_only or session == null:
+		return
+	match InputHandler.action(event, chat_panel.visible, state, equip_open):
+		Action.RELEASE_KEY:
+			if not held_by_pointer and event.scancode == held_key:
+				held_step = Vector2.ZERO
+		Action.MONOCHROME:
+			get_tree().set_input_as_handled()
+			_toggle_monochrome()
+		Action.CLOSE_CHAT:
+			_close_chat()
+			get_tree().set_input_as_handled()
+		Action.OPEN_CHAT:
+			get_tree().set_input_as_handled()
+			_open_chat()
+		Action.PRESS:
+			pointer = get_local_mouse_position()
+			_press()
+		Action.RELEASE:
+			pointer = get_local_mouse_position()
+			_release_pointer()
+		Action.EQUIPMENT:
+			_toggle_equipment()
+		Action.COMMAND:
+			_command(OS.get_scancode_string(event.scancode).to_upper())
+		Action.STEP:
+			held_by_pointer = false
+			held_step = InputHandler.STEP_KEYS[event.scancode]
+			_start_hold()
+			held_key = event.scancode
+			_step(held_step)
+		Action.ATTACK:
+			_attack_forward()
+		Action.SKILL:
+			_use_skill()
 
 
 func _step(direction: Vector2) -> void:
@@ -1853,7 +1381,7 @@ func _use_skill() -> void:
 	if state.sp < skill.sp:
 		selection_text = "SPが足りません  %s SP%d" % [skill.name, skill.sp]
 		return
-	_choose({"kind": "skill", "dir": _view(player_facing)}, "スキル  %s" % skill.name)
+	_choose({"kind": "skill", "dir": UiDraw.view(player_facing)}, "スキル  %s" % skill.name)
 
 
 # Targets along the eight lines from the player, nearest first.
@@ -1866,7 +1394,35 @@ func _targets_in_reach() -> Array:
 
 
 func _press() -> void:
-	Controls.press(self)
+	pressed_at = 0
+	target_info = []
+	var intent = InputHandler.button_at(actions, pointer)
+	if not intent.empty():
+		_on_button(intent)
+		get_tree().set_input_as_handled()
+		return
+	if state.empty() or state.finished or state.hp <= 0:
+		return
+	if not candidates.empty() and _candidate_bounds().has_point(pointer):
+		return
+	candidates.clear()
+	if touch:
+		pressed_at = OS.get_ticks_msec()
+	else:
+		_tap_board()
+
+
+func _release_pointer() -> void:
+	if not held_by_pointer and not touch:
+		return
+	if held_by_pointer:
+		held_step = Vector2.ZERO
+		held_by_pointer = false
+	if InputHandler.is_tap(pressed_at, OS.get_ticks_msec()):
+		_tap_board()
+	pressed_at = 0
+	if touch:
+		pointer = InputHandler.NOWHERE
 
 
 func _tap_board() -> void:

@@ -51,6 +51,10 @@ func use(game, player, direction = Vector2.RIGHT):
 
 
 func _init():
+	var skills = Game.PlayerSkills.new()
+	for id in Catalog.SKILL_IDS:
+		if not Catalog.SKILLS[id].get("passive", false):
+			assert(skills.HANDLERS.has(id) and skills.has_method(skills.HANDLERS[id]))
 	# Every player starts with one of the skills and full SP.
 	var game = Game.new()
 	assert(game.begin(8, 1, [false, true, true, true], 0))
@@ -83,7 +87,7 @@ func _init():
 	assert(near.hp < 1000 and far.hp == 1000)
 
 	s[2].cells.erase(Vector2(4, 4))
-	assert(Game.PlayerSkills.new(s[0]).targets(s[1], s[2], Vector2.ONE).empty())
+	assert(s[0].skills.targets(s[0], s[1], s[2], Vector2.ONE).empty())
 
 	# Aid heals 30% of max HP, at least 3, and never at full HP.
 	s = setup("aid")
@@ -127,7 +131,7 @@ func _init():
 	s[1].weapon = "pistol"
 	var behind = enemy(s[2], 307, Vector2(5, 3))
 	behind.kind = 1
-	assert(Game.PlayerSkills.new(s[0]).targets(s[1], s[2], Vector2.RIGHT).empty())
+	assert(s[0].skills.targets(s[0], s[1], s[2], Vector2.RIGHT).empty())
 	use(s[0], s[1])
 	assert(s[1].sp == Catalog.MAX_SP and rat.hp == 1000)
 	s = setup("hack")

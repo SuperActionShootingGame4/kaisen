@@ -26,15 +26,15 @@ const REGEN_INTERVAL = 20
 const CPU_MIN_LEVEL = 1
 const CPU_MAX_LEVEL = 16
 const CPU_DEFAULT_LEVEL = 3
+const Stats = preload("res://scripts/player_stats.gd")
 const PlayerSkills = preload("res://scripts/player_skills.gd")
 const CpuAI = preload("res://scripts/cpu_ai.gd")
-const MOTION_IDLE = 0
-const MOTION_WALK = 1
-const MOTION_ATTACK = 2
 const DETECT_RANGE = 4
 const STEALTH_RANGE = 2
 const LOG_LINES = 8
 
+var cpu = CpuAI.new()
+var skills = PlayerSkills.new()
 var floors = []
 var names = []
 var characters = range(MAX_PLAYERS)
@@ -89,7 +89,7 @@ func begin(depth: int, match_number: int, cpu_slots: Array, now: int, level: int
 			"agi": 1, "dex": 1, "luck": 1, "per": 1,
 			"gold": 10, "packs": 1, "effects":{}, "kills":[], "rust":0, "wear":0, "seen": {}, "level": 1, "xp": 0, "leveled": false, "expert_floor": -1, "expert": false,
 			"weapon": Catalog.START_WEAPON, "armor": Catalog.START_ARMOR, "bag": [],
-			"facing": Vector2.DOWN, "motion": MOTION_IDLE, "strike": floors[0][i].entry,
+			"facing": Vector2.DOWN, "motion": Catalog.MOTION_IDLE, "strike": floors[0][i].entry,
 			"note": "", "log": [], "hurt": 0, "points": 0, "hp_growth": 0, "max_sp": Catalog.MAX_SP,
 			"sp": Catalog.MAX_SP, "skill": Catalog.SKILL_IDS[rng.randi_range(0, Catalog.SKILL_IDS.size() - 1)]})
 		# Character creation: the bonus points land on random stats, and a higher CON starts with more HP.
@@ -104,7 +104,7 @@ func begin(depth: int, match_number: int, cpu_slots: Array, now: int, level: int
 		for key in Catalog.STAT_KEYS:
 			if bonus.has(key):
 				parts.append("%s+%d" % [key.to_upper(), bonus[key]])
-		_log(player, "初期ボーナス  " + PoolStringArray(parts).join(" "))
+		log_event(player, "初期ボーナス  " + PoolStringArray(parts).join(" "))
 	Dungeon.rng_shuffle(rotation, rng)
 	_set_initiative()
 	deadline = now + turn_ms
@@ -184,7 +184,7 @@ func advance(now: int) -> bool:
 		if player.hp > 0:
 			_grow_randomly(player, "時間切れ  ")
 	for player in players:
-		player.motion = MOTION_IDLE
+		player.motion = Catalog.MOTION_IDLE
 		player.note = ""
 		player.hurt = 0
 		if _is_ghost(player) and turn >= player.ghost_until:
@@ -203,7 +203,7 @@ func advance(now: int) -> bool:
 	for zones in floors:
 		for zone in zones:
 			for enemy in zone.enemies:
-				enemy.motion = MOTION_IDLE
+				enemy.motion = Catalog.MOTION_IDLE
 				enemy.from = enemy.pos
 				enemy.hurt = 0
 	for slot in order:
@@ -221,7 +221,7 @@ func advance(now: int) -> bool:
 			if player.hp > 0 and player.hp < _max_hp(player) and not Rules.has(player,"noheal",turn):
 				var restored = int(min(_max_hp(player) - player.hp, Catalog.regen(player.con)))
 				player.hp += restored
-				_log(player, "自然回復 HP+%d" % restored)
+				log_event(player, "自然回復 HP+%d" % restored)
 	if _alive_count() == 0 or turn >= turn_limit:
 		finished = true
 		return true
@@ -243,7 +243,7 @@ func floor_view(slot: int, now: int) -> Dictionary:
 	var view = {}
 	var current = {}
 	var rules = Rules.new(self,data)
-	var sight = _sight(player)
+	var sight = sight_range(player)
 	for y in range(Dungeon.HEIGHT):
 		for x in range(Dungeon.WIDTH):
 			var cell = Vector2(x, y)
@@ -254,13 +254,13 @@ func floor_view(slot: int, now: int) -> Dictionary:
 				view[cell] = known[cell]
 	var actors = []
 	for other in players:
-		if other.hp > 0 and other.floor == depth and _zone_index(other.id, depth) == _zone_index(slot, depth) \
+		if other.hp > 0 and other.floor == depth and Dungeon.zone_index(other.id, depth) == Dungeon.zone_index(slot, depth) \
 				and data.cells.has(other.pos) and current.has(other.pos):
 			var motion = other.motion
-			if motion == MOTION_WALK and not current.has(other.pos - other.facing):
-				motion = MOTION_IDLE
+			if motion == Catalog.MOTION_WALK and not current.has(other.pos - other.facing):
+				motion = Catalog.MOTION_IDLE
 			actors.append({"id": other.id, "pos": other.pos, "hp": other.hp, "max_hp": _max_hp(other), "npc": false,
-				"attackable": _is_rival(player, other), "facing": other.facing, "motion": motion,
+				"attackable": Dungeon.is_rival(player, other), "facing": other.facing, "motion": motion,
 				"strike": other.strike, "weapon": other.weapon, "armor": other.armor, "hurt": other.hurt,
 				"level": other.level, "leveled": other.leveled, "ghost": _is_ghost(other)})
 	for enemy in data.enemies:
@@ -280,7 +280,7 @@ func floor_view(slot: int, now: int) -> Dictionary:
 			loot.append(item)
 	var traps = []
 	for trap in data.traps:
-		if (trap.revealed or trap.get("owner", -1) == slot) and known.has(trap.pos):
+		if Dungeon.is_trap_visible(trap, slot) and known.has(trap.pos):
 			traps.append({"pos": trap.pos, "kind": trap.kind})
 	var fields = []
 	for patch in data.get("areas",[]):
@@ -320,19 +320,15 @@ func floor_view(slot: int, now: int) -> Dictionary:
 		"packs": player.packs, "floor": depth + 1, "depth": floors.size(), "cells": view,
 		"sp": player.sp, "max_sp": player.max_sp, "skill": player.skill, "guard": Rules.has(player,"guard",turn), "points": player.points,
 		"ghost": player.ghost_until - turn if _is_ghost(player) else 0,
-		"sight": sight, "fields":fields, "hack":_hack(player), "visible": current, "actors": actors, "loot": loot, "traps": traps, "players": standings,
+		"sight": sight, "fields":fields, "hack":hack_chance(player), "visible": current, "actors": actors, "loot": loot, "traps": traps, "players": standings,
 		"entry": data.entry if known.has(data.entry) else null,
 		"exit": data.exit if known.has(data.exit) else null,
 		"shop": data.shop if current.has(data.shop) else null, "stock": data.stock if current.has(data.shop) else 0,
-		"boss": _boss_alive(data), "cpu_level": cpu_level, "finished": finished, "winner": winner, "note": player.note, "log": player.log.duplicate(), "hurt": player.hurt}
+		"boss": Dungeon.boss_alive(data), "cpu_level": cpu_level, "finished": finished, "winner": winner, "note": player.note, "log": player.log.duplicate(), "hurt": player.hurt}
 
 
 func _zone(player: Dictionary) -> Dictionary:
-	return floors[player.floor][_zone_index(player.id, player.floor)]
-
-
-func _zone_index(slot: int, floor_index: int) -> int:
-	return slot if floor_index < Dungeon.PRIVATE_FLOORS else 0
+	return floors[player.floor][Dungeon.zone_index(player.id, player.floor)]
 
 
 func _stat(p, key):
@@ -342,24 +338,21 @@ func _stat(p, key):
 	return int(value*(100-p.get("erosion",0))/100)
 
 
-func _sight(player):
+func sight_range(player: Dictionary) -> int:
 	if Rules.has(player,"blind",turn):
 		return 1
 	return int(max(1, Dungeon.sight_range(_stat(player,"per")) - (2 if Rules.has(player,"spam",turn) else 0)))
 
 
 # The chance in percent that the hack skill succeeds.
-func _hack(p):
+func hack_chance(p: Dictionary) -> int:
 	if Rules.has(p,"nohack",turn):
 		return 0
 	return int(clamp(Catalog.hack_chance(_stat(p,"int")) - (10 if Rules.has(p,"noise",turn) else 0), 0, 100))
 
 
 func _weight(player: Dictionary) -> int:
-	var total = Catalog.weight(player.weapon) + Catalog.weight(player.armor)
-	for id in player.bag:
-		total += Catalog.weight(id)
-	return total * (2 if Rules.has(player,"heavy",turn) else 1)
+	return Stats.weight(player, turn)
 
 
 func _capacity(player: Dictionary) -> int:
@@ -367,7 +360,7 @@ func _capacity(player: Dictionary) -> int:
 
 
 func _can_carry(player: Dictionary, id: String) -> bool:
-	return player.bag.size() < Catalog.BAG_LIMIT and _weight(player) + Catalog.weight(id) <= _capacity(player)
+	return Stats.can_carry(player, id, turn)
 
 
 func _melee_bonus(player: Dictionary) -> int:
@@ -386,16 +379,11 @@ func _critical(player: Dictionary) -> int:
 
 
 func _max_hp(player: Dictionary) -> int:
-	if _is_ghost(player):
-		return Catalog.GHOST_HP
-	return MAX_HP + Catalog.hp_bonus(player.con) + (0 if Rules.has(player,"emp",turn) else Catalog.gear(player.armor).hp) + player.hp_growth
+	return Stats.max_hp(player, turn)
 
 
 func _attack_power(player: Dictionary) -> int:
-	var weapon = Catalog.gear(player.weapon)
-	var base = 0 if Rules.has(player,"weapon",turn) or Rules.has(player,"emp",turn) else weapon.atk
-	var power = base + Catalog.weapon_bonus(weapon, player.level, _melee_bonus(player))
-	return int(max(1,power-player.wear-(2 if Rules.has(player,"weak_atk",turn) else 0)))
+	return Stats.attack_power(player, turn)
 
 
 func _gain_xp(player: Dictionary, amount: int) -> void:
@@ -428,7 +416,7 @@ func _gain_xp(player: Dictionary, amount: int) -> void:
 	var atk = _attack_power(player) - old_atk
 	player.hp += hp
 	player.leveled = true
-	_say(player, "Lv%dに上昇  最大HP+%d%s%s%s" % [player.level, hp, " 最大SP+%d" % sp_gain if sp_gain > 0 else "",
+	say(player, "Lv%dに上昇  最大HP+%d%s%s%s" % [player.level, hp, " 最大SP+%d" % sp_gain if sp_gain > 0 else "",
 		" 攻撃+%d" % atk if atk > 0 else "",
 		"  上げる能力を選択" if player.points > 0 else ""])
 
@@ -450,7 +438,7 @@ func _raise(player: Dictionary, key: String, reason: String) -> void:
 	player.points -= 1
 	# A higher CON raises the maximum HP, and the current HP with it.
 	player.hp += int(max(0, _max_hp(player) - old_hp))
-	_log(player, "%s%s+%d" % [reason, key.to_upper(), Catalog.LEVEL_POINTS])
+	log_event(player, "%s%s+%d" % [reason, key.to_upper(), Catalog.LEVEL_POINTS])
 
 
 func _grow_randomly(player: Dictionary, reason: String) -> void:
@@ -459,7 +447,7 @@ func _grow_randomly(player: Dictionary, reason: String) -> void:
 
 
 func _defense(player: Dictionary) -> int:
-	return 0 if Rules.has(player,"emp",turn) else int(max(0,Catalog.gear(player.armor).def-player.rust))
+	return Stats.defense(player, turn)
 
 
 func _stealthy(player: Dictionary) -> bool:
@@ -468,11 +456,6 @@ func _stealthy(player: Dictionary) -> bool:
 
 static func _unit(offset: Vector2) -> Vector2:
 	return Vector2(sign(offset.x), sign(offset.y))
-
-
-func _is_rival(player: Dictionary, target: Dictionary) -> bool:
-	return player.id != target.id and target.floor == player.floor and target.hp > 0 \
-		and _zone_index(player.id, player.floor) == _zone_index(target.id, target.floor)
 
 
 # Runs the input of one player; a player standing in the way may have been resolved earlier in the turn.
@@ -485,31 +468,31 @@ func _resolve(slot: int) -> void:
 
 
 # The living player on that tile in the zone the given slot uses on that floor.
-func _player_at(floor_index: int, pos: Vector2, slot: int) -> Dictionary:
-	var zone = _zone_index(slot, floor_index)
+func player_at(floor_index: int, pos: Vector2, slot: int) -> Dictionary:
+	var zone = Dungeon.zone_index(slot, floor_index)
 	for player in players:
-		if player.hp > 0 and player.floor == floor_index and player.pos == pos and _zone_index(player.id, floor_index) == zone:
+		if player.hp > 0 and player.floor == floor_index and player.pos == pos and Dungeon.zone_index(player.id, floor_index) == zone:
 			return player
 	return {}
 
 
 # Two players never share a tile. Whoever is about to walk on goes first, and players who walk into
 # each other or meet someone idle trade places, so nobody can seal a one-tile corridor.
-func _move(player: Dictionary, data: Dictionary, dest: Vector2) -> void:
+func move_player(player: Dictionary, data: Dictionary, dest: Vector2) -> void:
 	if player.held:
-		_say(player, "ネットに絡まって動けない")
+		say(player, "ネットに絡まって動けない")
 		return
-	if dest == data.exit and _boss_alive(data):
-		_say(player, "★の敵を倒すと出口が開く")
+	if dest == data.exit and Dungeon.boss_alive(data):
+		say(player, "★の敵を倒すと出口が開く")
 		return
-	var blocker = _enemy_at(data,dest)
+	var blocker = Dungeon.enemy_at(data,dest)
 	if not blocker.empty() and blocker.hidden:
 		Rules.new(self,data).contact(blocker,player)
 		return
 	if not Dungeon.can_step(data.cells, player.pos, dest) or not blocker.empty():
-		_say(player, "移動できない")
+		say(player, "移動できない")
 		return
-	var other = _player_at(player.floor, dest, player.id)
+	var other = player_at(player.floor, dest, player.id)
 	if not other.empty():
 		var plan = inputs[other.id].action if inputs.has(other.id) else {"kind": "wait"}
 		var waiting = plan.kind == "wait" or (plan.kind == "move" and other.held)
@@ -521,17 +504,17 @@ func _move(player: Dictionary, data: Dictionary, dest: Vector2) -> void:
 				_resolve(other.id)
 				if finished:
 					return
-				other = _player_at(player.floor, dest, player.id)
+				other = player_at(player.floor, dest, player.id)
 		if not other.empty():
 			if not waiting:
-				_say(player, "他のプレイヤーがいて進めない", other.id)
+				say(player, "他のプレイヤーがいて進めない", other.id)
 				return
 			other.facing = player.pos - dest
-			other.motion = MOTION_WALK
+			other.motion = Catalog.MOTION_WALK
 			other.pos = player.pos
-			_say(other, "%sと入れ替わった" % names[player.id], player.id)
+			say(other, "%sと入れ替わった" % names[player.id], player.id)
 	player.facing = dest - player.pos
-	player.motion = MOTION_WALK
+	player.motion = Catalog.MOTION_WALK
 	player.pos = dest
 	if dest == data.exit and player.floor == floors.size() - 1:
 		winner = player.id
@@ -557,56 +540,56 @@ func _search_traps(player: Dictionary) -> void:
 			continue
 		if Dungeon.visible(data.cells, player.pos, trap.pos, SEARCH_RADIUS) and _roll(Catalog.notice_roll(_stat(player,"per"))):
 			trap.revealed = true
-			_log(player, "PER！%sを発見" % Catalog.TRAPS[trap.kind].name)
+			log_event(player, "PER！%sを発見" % Catalog.TRAPS[trap.kind].name)
 
 
 func _spring(player: Dictionary, data: Dictionary, trap: Dictionary) -> void:
 	trap.revealed = true
 	var lucky = _roll(Catalog.luck_roll(_stat(player,"luck")))
 	if lucky and trap.kind != Catalog.TRAP_PIT:
-		_say(player, "LUCK！%sを回避" % Catalog.TRAPS[trap.kind].name)
+		say(player, "LUCK！%sを回避" % Catalog.TRAPS[trap.kind].name)
 		return
 	match trap.kind:
 		"snare","seeker":
 			data.traps.erase(trap)
 			if trap.kind=="snare":
 				player.net = 1
-			_say(player,Catalog.TRAPS[trap.kind].name+"が作動")
+			say(player,Catalog.TRAPS[trap.kind].name+"が作動")
 			_damage(player,1 if trap.kind=="snare" else 8)
 		"mine":
 			# A mine leaves a quarter of the HP, rounded down: at 3 HP or less it is fatal.
 			data.traps.erase(trap)
 			var amount = player.hp - int(player.hp / 4)
-			_say(player, "地雷が爆発  %dダメージ" % amount)
+			say(player, "地雷が爆発  %dダメージ" % amount)
 			if trap.has("owner") and trap.owner != player.id:
-				_log(players[trap.owner], "%sが地雷を踏んだ" % names[player.id], player.id)
+				log_event(players[trap.owner], "%sが地雷を踏んだ" % names[player.id], player.id)
 			_damage(player, amount)
 		Catalog.TRAP_SHOCK:
 			var amount = Catalog.shock_damage(player.floor + 1)
 			if Rules.has(player,"wet",turn) or Rules.new(self,data).area_at(player.pos,"wet"):
 				amount *= 2
-			_say(player, "電撃床で %d ダメージ" % amount)
+			say(player, "電撃床で %d ダメージ" % amount)
 			_damage(player, amount)
 		Catalog.TRAP_NET:
 			if _roll(Catalog.resist_roll(_stat(player,"con"))):
-				_say(player, "CON！拘束に抵抗")
+				say(player, "CON！拘束に抵抗")
 				return
 			player.net = Catalog.NET_TURNS
-			_say(player, "拘束ネット  %dターン移動不可" % Catalog.NET_TURNS)
+			say(player, "拘束ネット  %dターン移動不可" % Catalog.NET_TURNS)
 		Catalog.TRAP_WARP:
 			player.pos = _landing(data, player.floor, player.id)
-			player.motion = MOTION_IDLE
-			_say(player, "転送装置で飛ばされた")
+			player.motion = Catalog.MOTION_IDLE
+			say(player, "転送装置で飛ばされた")
 		Catalog.TRAP_PIT:
 			player.floor += 1
 			player.rust = 0
 			player.wear = 0
 			player.pos = _landing(_zone(player), player.floor, player.id)
-			player.motion = MOTION_IDLE
+			player.motion = Catalog.MOTION_IDLE
 			if lucky:
-				_say(player, "LUCK！暴走リフトで無傷で%dFへ" % (player.floor + 1))
+				say(player, "LUCK！暴走リフトで無傷で%dFへ" % (player.floor + 1))
 			else:
-				_say(player, "暴走リフトで%dFへ突き上げられた" % (player.floor + 1))
+				say(player, "暴走リフトで%dFへ突き上げられた" % (player.floor + 1))
 				_damage(player, Catalog.PIT_DAMAGE)
 		Catalog.TRAP_HOLE:
 			# Holes never appear on 1F, so there is always a floor below.
@@ -614,8 +597,8 @@ func _spring(player: Dictionary, data: Dictionary, trap: Dictionary) -> void:
 			player.rust = 0
 			player.wear = 0
 			player.pos = _landing(_zone(player), player.floor, player.id)
-			player.motion = MOTION_IDLE
-			_say(player, "落とし穴で%dFへ落ちた" % (player.floor + 1))
+			player.motion = Catalog.MOTION_IDLE
+			say(player, "落とし穴で%dFへ落ちた" % (player.floor + 1))
 			_damage(player, Catalog.HOLE_DAMAGE)
 
 
@@ -623,7 +606,7 @@ func _is_free(data: Dictionary, floor_index: int, pos: Vector2, slot: int) -> bo
 	for trap in data.traps:
 		if trap.pos == pos:
 			return false
-	return pos != data.exit and _enemy_at(data, pos).empty() and _player_at(floor_index, pos, slot).empty()
+	return pos != data.exit and Dungeon.enemy_at(data, pos).empty() and player_at(floor_index, pos, slot).empty()
 
 
 # The entry, or the nearest free tile when other players are still standing there.
@@ -652,88 +635,88 @@ func _apply(player: Dictionary, action: Dictionary) -> void:
 		return
 	match action.kind:
 		"move":
-			_move(player, data, action.pos)
+			move_player(player, data, action.pos)
 		"attack":
 			_attack(player, data, action.id)
 		"pickup":
 			_pickup(player, data, action.id)
 		"skill":
-			PlayerSkills.new(self).use(player, data, action.dir)
+			skills.use(self, player, data, action.dir)
 		"disarm":
 			for trap in data.traps:
-				if (trap.revealed or trap.get("owner", -1) == player.id) and trap.pos == action.pos \
+				if Dungeon.is_trap_visible(trap, player.id) and trap.pos == action.pos \
 						and Dungeon.distance(player.pos, trap.pos) == 1:
 					if _roll(Catalog.disarm_roll(_stat(player,"dex"))):
 						data.traps.erase(trap)
-						_say(player, "罠を解除")
+						say(player, "罠を解除")
 					else:
-						_say(player, "罠の解除に失敗")
+						say(player, "罠の解除に失敗")
 					return
-			_say(player, "解除できる罠がない")
+			say(player, "解除できる罠がない")
 		"sell", "craft":
 			var index = action.index
 			if player.pos != data.shop or index < 0 or index >= player.bag.size() or player.bag[index] != action.gear:
-				_say(player, "取引できない")
+				say(player, "取引できない")
 				return
 			if action.kind == "craft":
 				if not _roll(Catalog.craft_roll(_stat(player,"int"))):
-					_say(player, "作成失敗。素材は残った")
+					say(player, "作成失敗。素材は残った")
 					return
 				player.packs += 1
-				_say(player, "%sから回復パックを作成" % Catalog.gear(action.gear).name)
+				say(player, "%sから回復パックを作成" % Catalog.gear(action.gear).name)
 			else:
 				var value = Catalog.sell_price(action.gear, player.wil)
 				player.gold += value
-				_say(player, "%sを%d Gで売却" % [Catalog.gear(action.gear).name, value])
+				say(player, "%sを%d Gで売却" % [Catalog.gear(action.gear).name, value])
 			player.bag.remove(index)
 		"buy":
 			if player.pos == data.shop and data.stock > 0 and player.gold >= Catalog.pack_price(player.wil):
 				player.gold -= Catalog.pack_price(player.wil)
 				player.packs += 1
 				data.stock -= 1
-				_say(player, "回復パックを購入")
+				say(player, "回復パックを購入")
 			else:
-				_say(player, "購入できない")
+				say(player, "購入できない")
 		"heal":
 			if player.packs > 0 and player.hp < _max_hp(player):
 				player.packs -= 1
 				player.hp = min(_max_hp(player), player.hp + Catalog.pack_heal(_max_hp(player)))
-				_say(player, "HPを回復")
+				say(player, "HPを回復")
 			else:
-				_say(player, "回復できない")
+				say(player, "回復できない")
 		"stairs":
-			if player.floor < floors.size() - 1 and player.pos == data.exit and not _boss_alive(data):
-				var arrival = _arrival(floors[player.floor + 1][_zone_index(player.id, player.floor + 1)], player.floor + 1, player.id)
+			if player.floor < floors.size() - 1 and player.pos == data.exit and not Dungeon.boss_alive(data):
+				var arrival = _arrival(floors[player.floor + 1][Dungeon.zone_index(player.id, player.floor + 1)], player.floor + 1, player.id)
 				player.floor += 1
 				player.pos = arrival
 				player.rust = 0
 				player.wear = 0
-				_say(player, "%dFに到着" % (player.floor + 1))
+				say(player, "%dFに到着" % (player.floor + 1))
 			else:
-				_say(player, "ここに上り階段はない")
+				say(player, "ここに上り階段はない")
 		"equip":
 			var index = action.index
 			if index >= 0 and index < player.bag.size() and player.bag[index] == action.gear:
 				var item = player.bag[index]
 				if player.str < Catalog.required_str(item):
-					_say(player, "装備にはSTR%dが必要" % Catalog.required_str(item))
+					say(player, "装備にはSTR%dが必要" % Catalog.required_str(item))
 					return
 				var slot = Catalog.gear(item).slot
 				player.bag[index] = player[slot]
 				player[slot] = item
 				player.hp = min(player.hp, _max_hp(player))
-				_say(player, "%sを装備" % Catalog.gear(item).name)
+				say(player, "%sを装備" % Catalog.gear(item).name)
 			else:
-				_say(player, "装備できない")
+				say(player, "装備できない")
 		"drop":
 			var index = action.index
 			if index >= 0 and index < player.bag.size() and player.bag[index] == action.gear:
 				var item = player.bag[index]
 				player.bag.remove(index)
 				_drop_loot(data, player.pos, "gear", 1, item)
-				_say(player, "%sを捨てた" % Catalog.gear(item).name)
+				say(player, "%sを捨てた" % Catalog.gear(item).name)
 			else:
-				_say(player, "捨てられない")
+				say(player, "捨てられない")
 
 
 func _hit(player: Dictionary, defense: int) -> Dictionary:
@@ -745,7 +728,7 @@ func _hit(player: Dictionary, defense: int) -> Dictionary:
 func _missed(player: Dictionary, pos: Vector2) -> bool:
 	_set_attack_motion(player, pos)
 	if (Rules.has(player,"spam",turn) and _roll(40)) or (Catalog.gear(player.weapon).fx == "shot" and not _roll(_accuracy(player) * 2)):
-		_say(player, "射撃が外れた")
+		say(player, "射撃が外れた")
 		return true
 	return false
 
@@ -754,44 +737,43 @@ func _attack(player: Dictionary, data: Dictionary, id: int) -> void:
 	var weapon = Catalog.gear(player.weapon)
 	if id >= 0 and id < players.size():
 		var target = players[id]
-		if _is_rival(player, target):
-			if Catalog.reaches(data.cells, player.pos, target.pos, min(weapon.range,_sight(player))):
-				_strike_rival(player, target)
+		if Dungeon.is_rival(player, target):
+			if Catalog.reaches(data.cells, player.pos, target.pos, min(weapon.range,sight_range(player))):
+				strike_rival(player, target)
 				return
-		_say(player, "攻撃対象が射程外")
+		say(player, "攻撃対象が射程外")
 		return
 	for enemy in data.enemies:
-		if enemy.id == id and enemy.hp > 0 and Dungeon.visible(data.cells,player.pos,enemy.pos,_sight(player)) and Catalog.reaches(data.cells, player.pos, enemy.pos, weapon.range):
+		if enemy.id == id and enemy.hp > 0 and Dungeon.visible(data.cells,player.pos,enemy.pos,sight_range(player)) and Catalog.reaches(data.cells, player.pos, enemy.pos, weapon.range):
 			Rules.new(self,data).attack(player,enemy)
 			return
-	_say(player, "攻撃対象が射程外")
+	say(player, "攻撃対象が射程外")
 
 
 # One attack on another player, already known to be in reach.
-func _strike_rival(player: Dictionary, target: Dictionary) -> void:
+func strike_rival(player: Dictionary, target: Dictionary) -> void:
 	if _missed(player, target.pos):
-		_log(target, "%sの射撃が外れた" % names[player.id], player.id)
+		log_event(target, "%sの射撃が外れた" % names[player.id], player.id)
 		return
 	if _roll(Catalog.dodge_roll(_stat(target,"agi"))):
-		_log(target, "%sの攻撃を回避" % names[player.id], player.id)
-		_say(player, "%sに回避された" % names[target.id], target.id)
+		log_event(target, "%sの攻撃を回避" % names[player.id], player.id)
+		say(player, "%sに回避された" % names[target.id], target.id)
 		return
 	if _is_ghost(target):
-		_log(target, "%sの攻撃がすり抜けた" % names[player.id], player.id)
-		_say(player, "攻撃が%sをすり抜けた" % names[target.id], target.id)
+		log_event(target, "%sの攻撃がすり抜けた" % names[player.id], player.id)
+		say(player, "攻撃が%sをすり抜けた" % names[target.id], target.id)
 		return
 	var hit = _hit(player, _defense(target))
-	_log(target, hit.prefix + "%sから %d ダメージ" % [names[player.id], hit.amount], player.id)
+	log_event(target, hit.prefix + "%sから %d ダメージ" % [names[player.id], hit.amount], player.id)
 	_damage(target, hit.amount)
-	_say(player, hit.prefix + "%sに %d ダメージ" % [names[target.id], hit.amount], target.id)
+	say(player, hit.prefix + "%sに %d ダメージ" % [names[target.id], hit.amount], target.id)
 
 
-# Whether a skill attack aimed at the tile finds an enemy or a rival there.
 func _set_attack_motion(player: Dictionary, target: Vector2) -> void:
 	if target != player.pos:
 		player.facing = _unit(target - player.pos)
 	player.strike = target
-	player.motion = MOTION_ATTACK
+	player.motion = Catalog.MOTION_ATTACK
 
 
 func _drop_loot(data: Dictionary, pos: Vector2, kind: String, amount: int, gear_id: String = "") -> void:
@@ -821,31 +803,31 @@ func _pickup(player: Dictionary, data: Dictionary, id: int) -> void:
 		if item.pos == player.pos and item.id == id:
 			if item.kind == "pack":
 				player.packs += item.amount
-				_say(player, "回復パック ×%d を回収" % item.amount)
+				say(player, "回復パック ×%d を回収" % item.amount)
 			elif item.kind == "gear":
 				if player.bag.size() >= Catalog.BAG_LIMIT:
-					_say(player, "所持品がいっぱい")
+					say(player, "所持品がいっぱい")
 					return
 				if not _can_carry(player, item.gear):
-					_say(player, "重量上限を超えるため回収できない")
+					say(player, "重量上限を超えるため回収できない")
 					return
 				player.bag.append(item.gear)
-				_say(player, "%sを回収" % Catalog.gear(item.gear).name)
+				say(player, "%sを回収" % Catalog.gear(item.gear).name)
 			else:
 				player.gold += item.amount
-				_say(player, "%d G を回収" % item.amount)
+				say(player, "%d G を回収" % item.amount)
 			data.loot.remove(i)
 			return
-	_say(player, "足元に物資がない")
+	say(player, "足元に物資がない")
 
 
 # The note shows the latest result in the status card; the log keeps the last few of them.
-func _say(player: Dictionary, text: String, slot: int = -1) -> void:
+func say(player: Dictionary, text: String, slot: int = -1) -> void:
 	player.note = text
-	_log(player, text, slot)
+	log_event(player, text, slot)
 
 
-func _log(player: Dictionary, text: String, slot: int = -1) -> void:
+func log_event(player: Dictionary, text: String, slot: int = -1) -> void:
 	append_log(player.log, {"text": "T%d  %s" % [turn, text], "slot": slot})
 
 
@@ -886,14 +868,14 @@ func _explode(player: Dictionary) -> void:
 	# Shown in the snapshot after this turn, then gone.
 	blasts.append({"cells": cells, "until": turn + 1})
 	data.blasts = blasts
-	_say(player, "自爆！")
+	say(player, "自爆！")
 	for other in players:
 		if other.id == player.id or other.hp <= 0 or other.floor != player.floor:
 			continue
-		if _zone_index(other.id, other.floor) != _zone_index(player.id, player.floor):
+		if Dungeon.zone_index(other.id, other.floor) != Dungeon.zone_index(player.id, player.floor):
 			continue
 		if Dungeon.visible(data.cells, player.pos, other.pos, Catalog.BLAST_RADIUS):
-			_log(other, "%sの自爆で %d ダメージ" % [names[player.id], Catalog.BLAST_DAMAGE], player.id)
+			log_event(other, "%sの自爆で %d ダメージ" % [names[player.id], Catalog.BLAST_DAMAGE], player.id)
 			_damage(other, Catalog.BLAST_DAMAGE)
 
 
@@ -905,14 +887,14 @@ func _haunt(player: Dictionary) -> void:
 		player.ghost_stats[key] = player[key]
 		player[key] = Catalog.GHOST_STAT
 	player.hp = Catalog.GHOST_HP
-	_say(player, "ゴースト化！ 幽霊として%dターン行動できる" % Catalog.GHOST_TURNS)
+	say(player, "ゴースト化！ 幽霊として%dターン行動できる" % Catalog.GHOST_TURNS)
 	for other in players:
 		if other.id != player.id:
-			_log(other, "%sが幽霊になった" % names[player.id], player.id)
+			log_event(other, "%sが幽霊になった" % names[player.id], player.id)
 
 
 func _is_ghost(player: Dictionary) -> bool:
-	return player.has("ghost_until") and player.hp > 0
+	return Stats.is_ghost(player)
 
 
 # A ghost whose time is up drops out like anyone else, with its own stats back.
@@ -920,7 +902,7 @@ func _vanish(player: Dictionary) -> void:
 	for key in player.ghost_stats:
 		player[key] = player.ghost_stats[key]
 	player.hp = 0
-	_say(player, "幽霊が消滅")
+	say(player, "幽霊が消滅")
 	_eliminate(player)
 
 
@@ -939,10 +921,10 @@ func _eliminate(player: Dictionary) -> void:
 	player.armor = Catalog.START_ARMOR
 	player.packs = 0
 	player.gold = 0
-	_say(player, "脱落")
+	say(player, "脱落")
 	for other in players:
 		if other.id != player.id:
-			_log(other, "%sが脱落" % names[player.id], player.id)
+			log_event(other, "%sが脱落" % names[player.id], player.id)
 
 
 func _alive_count() -> int:
@@ -953,26 +935,12 @@ func _alive_count() -> int:
 	return total
 
 
-func _enemy_at(data: Dictionary, pos: Vector2) -> Dictionary:
-	for enemy in data.enemies:
-		if enemy.hp > 0 and enemy.pos == pos:
-			return enemy
-	return {}
-
-
-func _boss_alive(data: Dictionary) -> bool:
-	for enemy in data.enemies:
-		if enemy.gate and enemy.hp > 0:
-			return true
-	return false
-
-
 func _enemy_phase() -> void:
 	var groups = {}
 	for slot in order:
 		var player = players[slot]
 		if player.hp > 0:
-			var key = Vector2(player.floor, _zone_index(slot, player.floor))
+			var key = Vector2(player.floor, Dungeon.zone_index(slot, player.floor))
 			if not groups.has(key):
 				groups[key] = []
 			groups[key].append(player)
@@ -984,10 +952,4 @@ func _enemy_phase() -> void:
 
 
 func _cpu_action(player: Dictionary) -> Dictionary:
-	return CpuAI.new(self).choose(player)
-
-
-func _upgrade(player: Dictionary, id: String) -> bool:
-	var bonus = _melee_bonus(player)
-	var current = player[Catalog.gear(id).slot]
-	return player.str >= Catalog.required_str(id) and Catalog.score(id, bonus) > Catalog.score(current, bonus)
+	return cpu.choose(player, _zone(player), players, floors.size() - 1, turn, cpu_level, rng)

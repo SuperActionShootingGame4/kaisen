@@ -86,7 +86,7 @@ func load_profile() -> void:
 	if profile.empty():
 		return
 	monochrome = profile.monochrome
-	if typeof(profile.nickname) == TYPE_STRING:
+	if profile.has("nickname"):
 		player_name = clean_name(profile.nickname)
 	if profile.character >= 0:
 		_assign_character(0, profile.character)

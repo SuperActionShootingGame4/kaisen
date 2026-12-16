@@ -59,7 +59,7 @@ func _init():
 	assert(data.loot.size() == 1 and player.bag.size() == 3)
 	var equip = {"kind": "equip", "index": 0, "gear": "hammer"}
 	game._apply(player, equip)
-	assert(player.weapon == "knife" and not game._upgrade(player, "hammer"))
+	assert(player.weapon == "knife" and not Game.Stats.upgrade(player, "hammer"))
 	game._gain_xp(player, 75)
 	# Level-ups leave stat points for the player to place; the turn waits for them.
 	assert(player.level == 6 and player.points == 5 and player.str == 1 and player.hp == 20)
@@ -79,7 +79,7 @@ func _init():
 	player.str = 6
 	player.per = 4
 	assert(game.floor_view(0, 0).sight == 4)
-	assert(game._upgrade(player, "hammer"))
+	assert(Game.Stats.upgrade(player, "hammer"))
 	game._apply(player, equip)
 	assert(player.weapon == "hammer" and game._attack_power(player) == 8)
 	assert(game._weight(player) == 16)

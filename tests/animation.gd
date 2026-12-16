@@ -1,15 +1,15 @@
 extends SceneTree
 
 const Anim = preload("res://scripts/actor_animation.gd")
-const Game = preload("res://scripts/match.gd")
+const Catalog = preload("res://scripts/catalog.gd")
 
 
 func _init():
-	var actor = {"id": 0, "motion": Game.MOTION_WALK, "hurt": 0, "facing": Vector2.RIGHT,
+	var actor = {"id": 0, "motion": Catalog.MOTION_WALK, "hurt": 0, "facing": Vector2.RIGHT,
 		"hp": 10, "from": Vector2.ZERO, "pos": Vector2.RIGHT, "ranged": false}
 	var walk = Anim.player_pose(actor, 0, 2, 2, 44, 0)
 	assert(walk.frame == Anim.Pose.STEP_A and walk.offset == Vector2(-44, 0))
-	actor.motion = Game.MOTION_ATTACK
+	actor.motion = Catalog.MOTION_ATTACK
 	assert(Anim.player_pose(actor, 0.17, 2, 2, 44, 0).strike)
 	actor.hurt = 1
 	assert(Anim.player_pose(actor, 0.4, 2, 2, 44, 0).frame == Anim.Pose.HIT)

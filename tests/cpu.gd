@@ -24,5 +24,10 @@ func _init():
 	assert(action.kind == "move" and action.pos == Vector2(3, 2))
 	zone.traps.append({"pos": action.pos, "revealed": true})
 	assert(game._cpu_action(player).kind == "wait")
+	zone.traps[0].revealed = false
+	zone.traps[0].owner = player.id
+	assert(game._cpu_action(player).kind == "wait")
+	zone.traps[0].owner = player.id + 1
+	assert(game._cpu_action(player).kind == "move")
 	print("CPU OK")
 	quit()

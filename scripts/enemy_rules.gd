@@ -6,6 +6,36 @@ const D = preload("res://scripts/dungeon.gd")
 const MAX_LIVING = 24
 # Every stat starts at 1 before the bonus points; the reset status returns a player to these.
 const BASE = {"str":1,"dex":1,"agi":1,"int":1,"con":1,"wil":1,"luck":1,"per":1}
+# Effects run in order. A special may require a specific range or a pulse.
+# Keep effects with additional side effects (movement, damage, rolls) in the phase handler.
+const HIT_STATUS = {
+	5: {"spam": 2},
+	37: {"weapon": 1},
+	62: {"confuse": 2},
+	81: {"cold": 2},
+	84: {"熱": 3},
+	103: {"毒": 3, "confuse": 2},
+	116: {"毒": 3},
+	121: {"weak": 2},
+	136: {"noheal": 2},
+	139: {"ignite": 3},
+}
+const SPECIAL_STATUS = {
+	17: {"noise": 2},
+	27: {"paper": 1},
+	169: {"heavy": 1},
+	213: {"no_shot": 3},
+	232: {"curse": 2},
+	233: {"heavy": 1, "gravity": 1},
+}
+const ADJACENT_STATUS = {28: {"blind": 1}, 118: {"cold": 1}}
+const SPECIAL_AREAS = {
+	39: {"kind": "wet", "radius": 3, "turns": 3, "pulse": false},
+	60: {"kind": "毒", "radius": 3, "turns": 3, "pulse": true},
+	137: {"kind": "sleep", "radius": 3, "turns": 1, "pulse": true},
+	154: {"kind": "lava", "radius": 2, "turns": 2, "pulse": false},
+}
+
 var g
 var d
 var party = []
@@ -46,7 +76,7 @@ const STATUS_NAMES = {"stun":"行動不能","blind":"暗闇","spam":"広告妨�
 
 func effect(p, key, length = 1):
 	if not has(p,key,g.turn) and STATUS_NAMES.has(key):
-		g._log(p,"%s %dターン" % [STATUS_NAMES[key],length])
+		g.log_event(p,"%s %dターン" % [STATUS_NAMES[key],length])
 	p.effects[key] = max(p.effects.get(key,0),g.turn + length)
 
 
@@ -56,22 +86,22 @@ func chance(percent):
 
 func fear(p):
 	if g._roll(C.fear_roll(g._stat(p,"wil"))):
-		g._log(p,"WIL！恐怖に抵抗")
+		g.log_event(p,"WIL！恐怖に抵抗")
 		return false
 	p.fear_turn = g.turn + 1
-	g._log(p,"恐怖  次ターン会心なし")
+	g.log_event(p,"恐怖  次ターン会心なし")
 	return true
 
 
 func bind_player(p, turns):
 	if not g._roll(C.resist_roll(g._stat(p,"con"))):
 		p.net = max(p.net,turns)
-		g._say(p,"拘束 %dターン" % turns)
+		g.say(p,"拘束 %dターン" % turns)
 
 
 func wound(p, amount, label):
 	if p.hp > 0 and amount > 0:
-		g._log(p,"%s  %dダメージ" % [label,amount])
+		g.log_event(p,"%s  %dダメージ" % [label,amount])
 		g._damage(p,int(amount))
 
 
@@ -94,38 +124,38 @@ func start_turn(p):
 
 func intercept(p, action):
 	if has(p,"stun",g.turn):
-		g._say(p,"行動不能")
+		g.say(p,"行動不能")
 		return true
 	if has(p,"retreat",g.turn):
 		push(p,p.away,1,false)
-		g._say(p,"恐怖で後退")
+		g.say(p,"恐怖で後退")
 		return true
 	if action.kind == "move":
 		if has(p,"confuse",g.turn):
 			action.pos = p.pos + D.NEIGHBORS[g.rng.randi_range(0,7)]
 		if has(p,"heavy",g.turn) and g.turn % 2 == 0:
-			g._say(p,"重力で移動できない")
+			g.say(p,"重力で移動できない")
 			return true
 	if action.kind == "heal" and has(p,"noheal",g.turn):
-		g._say(p,"回復禁止")
+		g.say(p,"回復禁止")
 		return true
 	if action.kind == "attack":
 		if has(p,"peace",g.turn) or (has(p,"no_shot",g.turn) and C.gear(p.weapon).fx == "shot"):
-			g._say(p,"攻撃を封じられた")
+			g.say(p,"攻撃を封じられた")
 			return true
 		if has(p,"charm",g.turn) and action.id >= g.players.size():
-			g._say(p,"魅了で敵を攻撃できない")
+			g.say(p,"魅了で敵を攻撃できない")
 			return true
 	return false
 
 
 func push(p, direction, steps, resist = true, hazards = false):
 	if resist and g._roll(C.resist_roll(g._stat(p,"str"))):
-		g._log(p,"STR！押し戻しに抵抗")
+		g.log_event(p,"STR！押し戻しに抵抗")
 		return
 	for _i in range(steps):
 		var dest = p.pos + direction
-		if not d.cells.has(dest) or dest == d.exit or not g._enemy_at(d,dest).empty() or not g._player_at(p.floor,dest,p.id).empty():
+		if not d.cells.has(dest) or dest == d.exit or not D.enemy_at(d,dest).empty() or not g.player_at(p.floor,dest,p.id).empty():
 			break
 		p.pos = dest
 		for trap in d.traps:
@@ -211,7 +241,7 @@ func reveal(p, e):
 
 func contact(e,p):
 	e.hidden = false
-	g._say(p,"%sを発見" % Book.DATA[e.kind][0])
+	g.say(p,"%sを発見" % Book.DATA[e.kind][0])
 	if e.kind in [32,115,147,190] and not e.has("triggered"):
 		e.triggered = true
 		if e.kind == 190:
@@ -305,7 +335,7 @@ func attack(p,e,hacking = false):
 		e.engaged = true
 		spawn(e,26 if k==50 else 184,2 if k==50 else 1,k==184)
 	if k in [50,184] and guards(e)>0:
-		g._say(p,"部下・分身が盾になった")
+		g.say(p,"部下・分身が盾になった")
 		return
 	if g._missed(p,e.pos):
 		return
@@ -317,7 +347,7 @@ func attack(p,e,hacking = false):
 	if k == 247:
 		dodge = 160
 	if g._roll(dodge):
-		g._say(p,"%sに回避された" % info.name)
+		g.say(p,"%sに回避された" % info.name)
 		return
 	var hit = g._hit(p,defense(e))
 	if k in [133,209] and hit.prefix != "":
@@ -330,10 +360,10 @@ func attack(p,e,hacking = false):
 		return
 	if k == 241 and not chance(C.hack_chance(g._stat(p,"int")) - C.HACK_BASE):
 		p.pos = g._landing(d,p.floor,p.id)
-		g._say(p,"転移させられた")
+		g.say(p,"転移させられた")
 		return
 	if k == 243 and shot:
-		g._say(p,"射撃を吸収された")
+		g.say(p,"射撃を吸収された")
 		return
 	if k == 35 and not shot and element == "physical":
 		amount -= 2
@@ -359,7 +389,7 @@ func attack(p,e,hacking = false):
 	e.weapon = p.weapon
 	e.element = element
 	amount = max(1,int(amount))
-	var hack = hacking and info.type != "生" and chance(g._hack(p))
+	var hack = hacking and info.type != "生" and chance(g.hack_chance(p))
 	if hacking and not hack:
 		hit.prefix += "ハック失敗  "
 	if hack:
@@ -371,7 +401,7 @@ func attack(p,e,hacking = false):
 		if k == 98:
 			wound(p,amount,info.skill)
 	if k == 189 and e.get("hacks",0) < 2 and e.hits < C.GUARDIAN_HITS:
-		g._say(p,"プロテクト解除までハック残り%d回／攻撃残り%d回" % [2-e.get("hacks",0), C.GUARDIAN_HITS-e.hits])
+		g.say(p,"プロテクト解除までハック残り%d回／攻撃残り%d回" % [2-e.get("hacks",0), C.GUARDIAN_HITS-e.hits])
 		return
 	if k == 222 and living(k).size() >= 3:
 		amount = max(1,int(amount*0.2))
@@ -389,14 +419,14 @@ func attack(p,e,hacking = false):
 		death(e)
 	if e.hp <= 0:
 		if live(p):
-			g._say(p,hit.prefix+"%sを撃破" % info.name)
+			g.say(p,hit.prefix+"%sを撃破" % info.name)
 			if info.boss:
 				p.kills.append(k)
 			if e.xp > 0:
 				g._gain_xp(p,e.xp)
 		g._enemy_drops(d,e,p.floor+1)
 	else:
-		g._say(p,hit.prefix+"%sに %d ダメージ" % [info.name,amount])
+		g.say(p,hit.prefix+"%sに %d ダメージ" % [info.name,amount])
 		if live(p) and (k == 209 or (not shot and k in [53,126] and chance(30))):
 			strike(e,p)
 
@@ -406,7 +436,7 @@ func strike(e,p,mult = 1.0, guaranteed = false):
 		return
 	var k = e.kind
 	var info = Book.info(k)
-	e.motion = g.MOTION_ATTACK
+	e.motion = C.MOTION_ATTACK
 	e.facing = g._unit(p.pos-e.pos)
 	e.strike = p.pos
 	e.hidden = false
@@ -416,15 +446,15 @@ func strike(e,p,mult = 1.0, guaranteed = false):
 		death(e)
 	# Normal attacks pass through ghosts; special skills still hurt them.
 	if g._is_ghost(p):
-		g._log(p,"%sの攻撃がすり抜けた" % info.name)
+		g.log_event(p,"%sの攻撃がすり抜けた" % info.name)
 		return
 	var sure = guaranteed or k in [54,173,202,216,242,253] or (k == 179 and living(k).size()>=3)
 	if not sure and ((k == 3 and chance(35)) or g._roll(C.dodge_roll(g._stat(p,"agi")))):
-		g._log(p,"%sの攻撃を回避" % info.name)
+		g.log_event(p,"%sの攻撃を回避" % info.name)
 		return
 	if k == 66 and p.gold >= 10:
 		p.gold -= 10
-		g._say(p,"賄賂で10Gを失った")
+		g.say(p,"賄賂で10Gを失った")
 		return
 	var power = e.power
 	if e.buff >= g.turn or (k == 76 and not allies(e,3).empty()):
@@ -476,22 +506,15 @@ func strike(e,p,mult = 1.0, guaranteed = false):
 	_apply_hit_effect(e, p, critical, info)
 
 
-const HIT_STATUS = {
-	5: ["spam", 2],
-	37: ["weapon", 1],
-	81: ["cold", 2],
-	84: ["熱", 3],
-	121: ["weak", 2],
-	136: ["noheal", 2],
-	139: ["ignite", 3],
-}
+func _apply_statuses(player: Dictionary, statuses: Dictionary) -> void:
+	for key in statuses:
+		effect(player, key, statuses[key])
 
 
 func _apply_hit_effect(e, p, critical, info):
 	var k = e.kind
 	if HIT_STATUS.has(k):
-		var status = HIT_STATUS[k]
-		effect(p, status[0], status[1])
+		_apply_statuses(p, HIT_STATUS[k])
 		return
 	match k:
 		1,26:
@@ -504,7 +527,7 @@ func _apply_hit_effect(e, p, critical, info):
 			e.stolen += gold
 			p.gold -= gold
 			e.flee = 3
-			g._say(p,"%dG盗まれた" % gold)
+			g.say(p,"%dG盗まれた" % gold)
 		10:
 			if D.distance(e.pos,e.from) == 2 and e.pos-e.from == e.facing*2:
 				push(p,e.facing,1,false)
@@ -538,8 +561,8 @@ func _apply_hit_effect(e, p, critical, info):
 		57,106,123,168:
 			if k != 57 or critical:
 				p.rust += 2 if k == 168 else 1
-		62,107:
-			if k == 62 or not g._roll(C.resist_roll(g._stat(p,"con"))):
+		107:
+			if not g._roll(C.resist_roll(g._stat(p,"con"))):
 				effect(p,"confuse",2)
 		63:
 			if fear(p):
@@ -554,16 +577,13 @@ func _apply_hit_effect(e, p, critical, info):
 		92:
 			if fear(p) and not p.bag.empty():
 				g._drop_loot(d,p.pos,"gear",1,p.bag.pop_back())
-		103:
-			effect(p,"毒",3)
-			effect(p,"confuse",2)
 		108:
 			bind_player(p,2)
 			effect(p,"stun")
 		113:
 			if not p.effects.has("infection"):
 				effect(p,"infection",3)
-		116,119,143:
+		119,143:
 			effect(p,"毒",3)
 			if k == 143:
 				p.venom = p.get("venom",0)+1
@@ -664,22 +684,22 @@ func alert(e,p,kind = 0):
 				break
 
 
-const SPECIAL_STATUS = {
-	17: ["noise", 2],
-	27: ["paper", 1],
-	213: ["no_shot", 3],
-	232: ["curse", 2],
-}
-
-
 func special(e,p,dist):
 	var k = e.kind
 	var pulse = e.age%3 == 1
 	var first = not e.has("engaged")
 	e.engaged = true
 	if SPECIAL_STATUS.has(k):
-		var status = SPECIAL_STATUS[k]
-		effect(p, status[0], status[1])
+		_apply_statuses(p, SPECIAL_STATUS[k])
+		return false
+	if ADJACENT_STATUS.has(k):
+		if dist == 1:
+			_apply_statuses(p, ADJACENT_STATUS[k])
+		return false
+	if SPECIAL_AREAS.has(k):
+		var field = SPECIAL_AREAS[k]
+		if not field.pulse or pulse:
+			area(e.pos, field.kind, field.radius, field.turns)
 		return false
 	match k:
 		2,109:
@@ -694,11 +714,6 @@ func special(e,p,dist):
 		16:
 			if first and fear(p):
 				effect(p,"weak_atk",3)
-		28:
-			if dist == 1:
-				effect(p,"blind")
-		39:
-			area(e.pos,"wet",3,3)
 		40,184:
 			if first and not e.has("decoy"):
 				spawn(e,k,1,true)
@@ -715,9 +730,6 @@ func special(e,p,dist):
 		52,121:
 			for ally in allies(e,4):
 				ally.buff = g.turn+3
-		60:
-			if pulse:
-				area(e.pos,"毒",3,3)
 		64,104,185:
 			_recycle(e)
 		68:
@@ -748,9 +760,6 @@ func special(e,p,dist):
 		102:
 			if first:
 				spawn(e,101,1)
-		118:
-			if dist == 1:
-				effect(p,"cold")
 		125:
 			spawn(e,101,1)
 			fear(p)
@@ -764,9 +773,6 @@ func special(e,p,dist):
 			for cell in d.get("grass",[]).duplicate():
 				if D.distance(cell,e.pos)<=2:
 					d.grass.erase(cell)
-		137:
-			if pulse:
-				area(e.pos,"sleep",3,1)
 		138,153:
 			if not e.has("primed"):
 				bind_player(p,2)
@@ -782,12 +788,6 @@ func special(e,p,dist):
 				if is_open(trap.pos):
 					p.pos = trap.pos
 					g._spring(p,d,trap)
-		154:
-			area(e.pos,"lava",2,2)
-		169,233:
-			effect(p,"heavy")
-			if k == 233:
-				effect(p,"gravity")
 		175:
 			spawn(e,164,1)
 		194:
@@ -911,7 +911,7 @@ func move_enemy(e,pos):
 		area(e.pos,"acid",0,5)
 	e.facing = g._unit(pos-e.pos)
 	e.pos = pos
-	e.motion = g.MOTION_WALK
+	e.motion = C.MOTION_WALK
 	if e.kind == 4:
 		return true
 	for trap in d.traps:
@@ -1008,7 +1008,7 @@ func area_attack(e,p,dist):
 			return false
 		if e.charge==0:
 			e.aim = p.pos
-			g._say(p,"%s  攻撃予告" % Book.DATA[k][7])
+			g.say(p,"%s  攻撃予告" % Book.DATA[k][7])
 		e.charge += 1
 		if e.charge <= (2 if k==87 else 1):
 			return true

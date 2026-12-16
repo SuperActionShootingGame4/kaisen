@@ -19,7 +19,7 @@ func _init():
 			if e.kind == 254:
 				twins += 1
 		assert(twins == 2 if n==254 else twins==0)
-		assert(game._boss_alive(zone) == (n in Book.BOSSES or n == 254))
+		assert(Game.Dungeon.boss_alive(zone) == (n in Book.BOSSES or n == 254))
 	assert(types.size()==255)
 	print("All 255 floors and residents OK")
 	game.rng.seed = 5678
@@ -93,7 +93,7 @@ func test_skills(game,p):
 	rules.death(a)
 	game.turn = 12
 	rules.phase()
-	assert(a.hp == 0 and game._boss_alive(d))
+	assert(a.hp == 0 and Game.Dungeon.boss_alive(d))
 	game.turn = 13
 	rules.phase()
 	assert(a.hp == a.max_hp)
@@ -104,7 +104,7 @@ func test_skills(game,p):
 	rules.death(b)
 	game.turn = 20
 	rules.phase()
-	assert(not game._boss_alive(d))
+	assert(not Game.Dungeon.boss_alive(d))
 	var boss = Catalog.enemy(50,50,102,Vector2(11,10))
 	d.enemies = [boss]
 	rules.attack(p,boss)
