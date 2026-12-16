@@ -26,6 +26,7 @@ const REGEN_INTERVAL = 20
 const CPU_MIN_LEVEL = 1
 const CPU_MAX_LEVEL = 16
 const CPU_DEFAULT_LEVEL = 3
+const PlayerSkills = preload("res://scripts/player_skills.gd")
 const CpuAI = preload("res://scripts/cpu_ai.gd")
 const MOTION_IDLE = 0
 const MOTION_WALK = 1
@@ -657,7 +658,7 @@ func _apply(player: Dictionary, action: Dictionary) -> void:
 		"pickup":
 			_pickup(player, data, action.id)
 		"skill":
-			_use_skill(player, data, action.dir)
+			PlayerSkills.new(self).use(player, data, action.dir)
 		"disarm":
 			for trap in data.traps:
 				if (trap.revealed or trap.get("owner", -1) == player.id) and trap.pos == action.pos \
@@ -786,153 +787,6 @@ func _strike_rival(player: Dictionary, target: Dictionary) -> void:
 
 
 # Whether a skill attack aimed at the tile finds an enemy or a rival there.
-func _has_target(player: Dictionary, data: Dictionary, pos: Vector2) -> bool:
-	if not _enemy_at(data, pos).empty():
-		return true
-	var other = _player_at(player.floor, pos, player.id)
-	return not other.empty() and _is_rival(player, other)
-
-
-func _strike_at(player: Dictionary, data: Dictionary, pos: Vector2) -> void:
-	var enemy = _enemy_at(data, pos)
-	if not enemy.empty():
-		Rules.new(self,data).attack(player, enemy)
-		return
-	var other = _player_at(player.floor, pos, player.id)
-	if not other.empty() and _is_rival(player, other):
-		_strike_rival(player, other)
-
-
-# The tiles a skill would strike: every touching tile for the whirl, the nearest target in line for the shot.
-func _skill_targets(player: Dictionary, data: Dictionary, direction: Vector2) -> Array:
-	var tiles = []
-	if player.skill == "whirl":
-		for step in Dungeon.NEIGHBORS:
-			var pos = player.pos + step
-			if Catalog.reaches(data.cells, player.pos, pos, 1) and _has_target(player, data, pos):
-				tiles.append(pos)
-	elif player.skill in ["hack", "snipe"]:
-		var hacking = player.skill == "hack"
-		var reach = Catalog.gear(player.weapon).range if hacking else Catalog.SNIPE_RANGE
-		for distance in range(1, reach + 1):
-			var pos = player.pos + direction * distance
-			if not Catalog.reaches(data.cells, player.pos, pos, reach) \
-					or not Dungeon.visible(data.cells, player.pos, pos, _sight(player)):
-				break
-			if hacking:
-				# A living enemy blocks the ray even though it cannot be hacked.
-				var enemy = _enemy_at(data, pos)
-				if enemy.empty():
-					continue
-				if Book.info(enemy.kind).type != "生":
-					tiles.append(pos)
-				break
-			if _has_target(player, data, pos):
-				tiles.append(pos)
-				break
-	return tiles
-
-
-func _use_skill(player: Dictionary, data: Dictionary, direction: Vector2) -> void:
-	var skill = Catalog.SKILLS[player.skill]
-	if skill.get("passive", false):
-		_say(player, "%sは脱落時に自動で発動する" % skill.name)
-		return
-	if player.sp < skill.sp:
-		_say(player, "SPが足りない（%s SP%d）" % [skill.name, skill.sp])
-		return
-	if skill.attack and Rules.has(player,"peace",turn):
-		_say(player, "攻撃を封じられた")
-		return
-	player.facing = direction
-	var tiles = _skill_targets(player, data, direction)
-	var sp_before = player.sp
-	match player.skill:
-		"hack":
-			if Rules.has(player,"nohack",turn):
-				_say(player, "ハックを封じられている")
-				return
-			if tiles.empty():
-				_say(player, "ハック  正面に機械・電脳の敵がいない")
-				return
-			player.sp -= skill.sp
-			_log(player, "ハックを使った  成功率%d%%" % _hack(player))
-			Rules.new(self,data).attack(player, _enemy_at(data, tiles[0]), true)
-		"whirl", "snipe":
-			if tiles.empty():
-				_say(player, "%s  届く相手がいない" % skill.name)
-				return
-			player.sp -= skill.sp
-			_log(player, "%sを使った" % skill.name)
-			for pos in tiles:
-				_strike_at(player, data, pos)
-			if player.skill == "whirl":
-				player.strike = player.pos
-		"aid":
-			if Rules.has(player,"noheal",turn) or player.hp >= _max_hp(player):
-				_say(player, "回復できない")
-				return
-			player.sp -= skill.sp
-			var amount = int(max(3, _max_hp(player) * Catalog.AID_PERCENT / 100))
-			amount = int(min(amount, _max_hp(player) - player.hp))
-			player.hp += amount
-			_say(player, "応急処置  HP+%d" % amount)
-		"dash":
-			if not Dungeon.can_step(data.cells, player.pos, player.pos + direction) or player.held:
-				_say(player, "ダッシュできない")
-				return
-			player.sp -= skill.sp
-			var start = player.pos
-			var floor_index = player.floor
-			# Said first, so that a trap sprung on the way is what the note shows.
-			_say(player, "ダッシュ")
-			for _i in range(Catalog.DASH_STEPS):
-				var before = player.pos
-				_move(player, data, before + direction)
-				if finished or player.hp <= 0 or player.floor != floor_index or player.pos != before + direction:
-					break
-				var sprung = false
-				for trap in data.traps:
-					sprung = sprung or trap.pos == player.pos
-				if sprung:
-					break
-			if player.floor == floor_index:
-				_log(player, "ダッシュ  %dマス" % int(max(abs(player.pos.x - start.x), abs(player.pos.y - start.y))))
-		"scan":
-			var found = 0
-			for trap in data.traps:
-				if not trap.revealed and Dungeon.distance(player.pos, trap.pos) <= Catalog.SCAN_RADIUS:
-					trap.revealed = true
-					found += 1
-			player.sp -= skill.sp
-			_say(player, "罠探知  %d個発見" % found if found > 0 else "罠探知  周囲に隠れた罠はない")
-		"mine":
-			var spot = player.pos + direction
-			if not data.cells.has(spot) or not Dungeon.can_step(data.cells, player.pos, spot) \
-					or spot in [data.entry, data.exit, data.shop] or not _enemy_at(data, spot).empty() \
-					or not _player_at(player.floor, spot, player.id).empty():
-				_say(player, "地雷設置  そこには置けない")
-				return
-			for trap in data.traps:
-				if trap.pos == spot:
-					_say(player, "地雷設置  そこには罠がある")
-					return
-			player.sp -= skill.sp
-			# Hidden like any trap; only its owner sees it until someone finds or springs it.
-			data.traps.append({"pos": spot, "kind": "mine", "revealed": false, "owner": player.id})
-			_say(player, "地雷を設置")
-		"guard":
-			player.sp -= skill.sp
-			player.effects["guard"] = turn + Catalog.GUARD_TURNS - 1
-			_say(player, "鉄壁  %dターン被ダメージ半減" % Catalog.GUARD_TURNS)
-	# Logic bombs (No.195) go off whenever someone in the zone uses a skill.
-	if player.sp < sp_before:
-		var rules = Rules.new(self,data)
-		for bomb in rules.living(195):
-			bomb.hp = 0
-			rules.death(bomb)
-
-
 func _set_attack_motion(player: Dictionary, target: Vector2) -> void:
 	if target != player.pos:
 		player.facing = _unit(target - player.pos)
