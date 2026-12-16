@@ -39,9 +39,11 @@ const PLAYER_COLORS = [Color("#ff6161"), Color("#8eaaff"), Color("#6fdc6f"), Col
 	Color("#ff4f8f"), Color("#e8e8e8"), Color("#c8c85a"), Color("#e0c4ff")]
 # Above this many players, the lists switch to two compact columns.
 const FULL_ROWS = 4
+# Small portraits in menus and the HUD. Dungeon sprites use their native size.
+const ACTOR_SIZE = Vector2.ONE * preload("res://scripts/enemy_model.gd").SIZE
 const PLAYER_SPRITE_SIZE = 16
 const ICON_SIZE = 12
-const CELL = 44
+const CELL = 48
 const PREVIEW = Vector2(506, 296)
 const PREVIEW_CELL = 14
 # The example shows this part of the floor, chosen to include the entry and as much else as possible.

@@ -6,6 +6,7 @@ const ActorAnimation = preload("res://scripts/actor_animation.gd")
 const UiDraw = preload("res://scripts/ui_draw.gd")
 # Ghosts are drawn pale blue and see-through.
 const GHOST_TINT = Color(1.4, 1.7, 2.0, 0.6)
+const CELL_CENTER = Vector2.ONE * (CELL * 0.5)
 const BLAST_SECONDS = 0.45
 const DAMAGE_SECONDS = 0.7
 const LEVEL_UP_SECONDS = 0.9
@@ -35,7 +36,7 @@ func draw_board(tile: Vector2, attacking: bool, route: Array, route_color: Color
 		if field.kind=="vendor":
 			_draw_marker(overlay,at,CELL,GOLD,"shop")
 		elif field.kind=="bait":
-			_draw_icon({"kind":"gear","gear":"railgun"},at+Vector2(10,10),2)
+			_draw_icon({"kind":"gear","gear":"railgun"},at + CELL_CENTER - Vector2.ONE * ICON_SIZE,2)
 		else:
 			var colors = {"wet":CYAN,"grass":Color.green,"毒":Color.purple,"sleep":Color.blue,"acid":Color.yellow,
 				"blast":Color("#ff7a2e")}
@@ -51,8 +52,7 @@ func draw_board(tile: Vector2, attacking: bool, route: Array, route_color: Color
 		_draw_marker(overlay, _tile_origin(state.shop), CELL, GOLD, "shop")
 	for trap in state.traps:
 		var tint = Color.white if state.visible.has(trap.pos) else Color(0.55, 0.6, 0.68)
-		overlay.draw_texture_rect(art.icons[trap.kind], Rect2(_tile_origin(trap.pos) + Vector2(4, 4),
-			Vector2(ICON_SIZE, ICON_SIZE) * 3), false, tint)
+		overlay.draw_texture_rect(art.icons[trap.kind], Rect2(_tile_origin(trap.pos), Vector2.ONE * CELL), false, tint)
 	_draw_loot()
 	_draw_walk_route(route, route_color)
 	for actor in state.actors:
@@ -115,10 +115,12 @@ func _draw_loot() -> void:
 	for tile in piles:
 		var pile = piles[tile]
 		if pile.size() == 1:
-			_draw_icon(pile[0], _tile_origin(tile) + Vector2(10, 10), 2)
+			_draw_icon(pile[0], _tile_origin(tile) + CELL_CENTER - Vector2.ONE * ICON_SIZE, 2)
 			continue
-		for i in range(min(3, pile.size())):
-			_draw_icon(pile[i], _tile_origin(tile) + Vector2(3 + i * 13, 31), 1)
+		var count = min(3, pile.size())
+		var left = (CELL - count * ICON_SIZE) * 0.5
+		for i in range(count):
+			_draw_icon(pile[i], _tile_origin(tile) + Vector2(left + i * ICON_SIZE, CELL - ICON_SIZE), 1)
 
 
 func _draw_icon(item: Dictionary, at: Vector2, scale: int) -> void:
@@ -150,11 +152,11 @@ func _draw_marker(canvas: CanvasItem, origin: Vector2, size: int, color: Color, 
 		for actor in state.actors:
 			if not actor.npc and _tile_origin(actor.pos) == origin:
 				return
-		canvas.draw_rect(Rect2(origin + Vector2(3, 3), Vector2(38, 38)), color, false, 1.5)
+		canvas.draw_rect(Rect2(origin + Vector2(3, 3), Vector2.ONE * (size - 6)), color, false, 1.5)
 
 
 func _draw_enemy(actor: Dictionary, elapsed: float) -> void:
-	var center = _tile_origin(actor.pos) + Vector2(22, 22)
+	var center = _tile_origin(actor.pos) + CELL_CENTER
 	if actor.dead:
 		if elapsed < BLAST_SECONDS:
 			var progress = elapsed / BLAST_SECONDS
@@ -163,25 +165,21 @@ func _draw_enemy(actor: Dictionary, elapsed: float) -> void:
 				var ray = Vector2.RIGHT.rotated(i * PI / 4)
 				overlay.draw_line(center + ray * (6 + 12 * progress), center + ray * (10 + 14 * progress), RED, 2)
 		return
-	var scale = 2.5 if actor.gate else 2.0
 	var view = art.view(actor.facing)
 	var frames = art.enemy_sprites[actor.kind].get(view, art.enemy_sprites[actor.kind][Vector2.DOWN])
-	var size = frames[0].get_width() * scale
 	var pose = ActorAnimation.enemy_pose(actor, elapsed, state.visible, CELL)
 	center += pose.offset
 	var frame = pose.frame
-	overlay.draw_circle(center, size * 0.5, Color(1.0, 0.46, 0.53, 0.16))
 	var tint = GOLD if actor.gate and frame == 0 else Color.white
-	overlay.draw_texture_rect(frames[frame],
-		Rect2(center - Vector2(size, size) * 0.5, Vector2(size, size)), false, tint)
+	overlay.draw_texture(frames[frame], _actor_bounds(center).position, tint)
 	if pose.attacking and actor.ranged:
-		_draw_beam(center, _tile_origin(actor.strike) + Vector2(22, 22), RED)
+		_draw_beam(center, _tile_origin(actor.strike) + CELL_CENTER, RED)
 	if actor.gate:
-		overlay.draw_string(art.font(15),center+Vector2(-19,-8),"★",GOLD)
+		overlay.draw_string(art.font(15),center+Vector2(-CELL * 0.5, -6),"★",GOLD)
 	if actor.hp < actor.max_hp or actor.gate:
-		var bar = Rect2(_tile_origin(actor.pos) + Vector2(6, 39), Vector2(32, 3))
+		var bar = Rect2(_tile_origin(actor.pos) + Vector2(2, CELL - 3), Vector2(CELL - 4, 3))
 		overlay.draw_rect(bar, DEEP)
-		overlay.draw_rect(Rect2(bar.position, Vector2(32.0 * actor.hp / actor.max_hp, 3)), RED)
+		overlay.draw_rect(Rect2(bar.position, Vector2(bar.size.x * actor.hp / actor.max_hp, 3)), RED)
 
 
 func _draw_beam(from: Vector2, to: Vector2, tint: Color) -> void:
@@ -192,27 +190,33 @@ func _draw_beam(from: Vector2, to: Vector2, tint: Color) -> void:
 
 func _draw_hits(actor: Dictionary, elapsed: float) -> void:
 	if not actor.npc and actor.leveled and elapsed < LEVEL_UP_SECONDS:
-		var top = map_transform.xform(_tile_origin(actor.pos) + Vector2(22, 0)) + Vector2(-30, -16 - 12.0 * elapsed / LEVEL_UP_SECONDS)
+		var top = map_transform.xform(_tile_origin(actor.pos) + Vector2(CELL_CENTER.x, 0)) + Vector2(-30, -16 - 12.0 * elapsed / LEVEL_UP_SECONDS)
 		overlay.draw_string(art.font(14, true), top + Vector2(1, 1), "LEVEL UP", BG)
 		overlay.draw_string(art.font(14, true), top, "LEVEL UP", CYAN)
 	if actor.hurt <= 0 or elapsed >= DAMAGE_SECONDS:
 		return
 	var rise = 14.0 * elapsed / DAMAGE_SECONDS
-	var at = map_transform.xform(_tile_origin(actor.pos) + Vector2(25, 16 if actor.npc else 25)) - Vector2(0, rise)
+	var at = map_transform.xform(_tile_origin(actor.pos) + CELL_CENTER + Vector2(3, -6 if actor.npc else 3)) - Vector2(0, rise)
 	overlay.draw_string(art.font(17, true), at + Vector2(1, 1), "-%d" % actor.hurt, BG)
 	overlay.draw_string(art.font(17, true), at, "-%d" % actor.hurt, GOLD if actor.npc else RED)
 
 
+func _actor_bounds(center: Vector2) -> Rect2:
+	return Rect2(center - ACTOR_SIZE * 0.5, ACTOR_SIZE)
+
+
 func _draw_player(actor: Dictionary, elapsed: float) -> Rect2:
 	var scale = 2
-	var size = Vector2(PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE) * scale
 	var pose = ActorAnimation.player_pose(actor, elapsed, scale, state.turn, CELL, OS.get_ticks_msec())
-	var at = _tile_origin(actor.pos) + Vector2(22, 22) - size * 0.5 + pose.offset
-	art.draw_player_sprite(state.characters, overlay, actor.id, at, scale, player_facing if actor.id == state.slot else actor.facing, pose.frame,
+	var center = _tile_origin(actor.pos) + CELL_CENTER + pose.offset
+	var bounds = _actor_bounds(center)
+	var facing = player_facing if actor.id == state.slot else actor.facing
+	var texture = art.player_sprites[state.characters[actor.id]][art.view(facing)][pose.frame]
+	overlay.draw_texture(texture, bounds.position,
 		GHOST_TINT if actor.get("ghost", false) else Color.white)
 	if pose.strike:
-		_draw_strike(at + size * 0.5, actor, scale)
-	return Rect2(at, size)
+		_draw_strike(center, actor, scale)
+	return bounds
 
 
 # Keep the full name visible, stacking labels when nearby players share a row.
@@ -239,7 +243,7 @@ func _name_bounds(sprite: Rect2, nickname: String, occupied: Array) -> Rect2:
 func _draw_strike(center: Vector2, actor: Dictionary, scale: int) -> void:
 	var tint = PLAYER_COLORS[actor.id]
 	var facing = actor.facing
-	var target = _tile_origin(actor.strike) + Vector2(22, 22)
+	var target = _tile_origin(actor.strike) + CELL_CENTER
 	match Catalog.gear(actor.weapon).fx:
 		"shot":
 			_draw_beam(center + facing * 7 * scale, target, tint)

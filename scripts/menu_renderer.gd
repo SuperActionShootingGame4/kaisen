@@ -231,7 +231,8 @@ func _draw_characters(slot: int, online: bool) -> void:
 		var facing = Vector2.DOWN
 		if mine:
 			facing = SPIN_FACINGS[(OS.get_ticks_msec() / SPIN_STEP_MS) % SPIN_FACINGS.size()]
-		art.draw_character(art.target, id, Rect2(at + Vector2(43, 4), Vector2(64, 64)), facing, ActorAnimation.Pose.IDLE)
+		var origin = at + Vector2(75, 36) - ACTOR_SIZE * 0.5
+		art.target.draw_texture(art.player_sprites[id][facing][ActorAnimation.Pose.IDLE], origin)
 		if owner >= 0 and (mine or taken or not online or lobby.cpu[owner]):
 			art.label(at + Vector2(7, 22), "P%d" % (owner + 1) if mine or taken else "CPU", 15, BG if mine and not locked else PLAYER_COLORS[owner], true)
 		var title = Catalog.CHARACTERS[id][0]

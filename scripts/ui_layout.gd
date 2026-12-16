@@ -3,7 +3,7 @@ extends Reference
 const ThemeData = preload("res://scripts/ui_theme.gd")
 
 # Shared landscape layout. Only the input method differs between devices.
-const GAME_SIZE = Vector2(1016, 572)
+const GAME_SIZE = Vector2(1164, 720)
 const MENU_SIZE = Vector2(1136, 572)
 const MENU_LEFT = Rect2(48, 238, 420, 536)
 const MENU_RIGHT = Rect2(490, 238, 662, 536)

@@ -25,7 +25,7 @@ const GROWTH_STEPS = [Vector2.UP, Vector2(1, -1), Vector2.RIGHT, Vector2(1, 1), 
 const GROWTH_KEYS = ["K", "U", "L", "N", "J", "B", "H", "Y"]
 const BOARD = Vector2(48, 174)
 # The board shows this many tiles at once and scrolls with the player across the larger floor.
-const VIEW = Vector2(13, 13)
+const VIEW = Vector2.ONE * (2 * Dungeon.MAX_SIGHT + 1)
 const MAX_CANDIDATES = 10
 const Layout = preload("res://scripts/ui_layout.gd")
 const LEAVE_CONFIRM_MS = 3000

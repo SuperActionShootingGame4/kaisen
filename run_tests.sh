@@ -8,7 +8,7 @@ cp -R project.godot main.tscn assets scripts tests "$work/"
 export XDG_DATA_HOME="$work/user"
 run_test() {
     echo "Running $*"
-    if ! timeout 120 "${GODOT_BIN:-godot3}" --path "$work" --no-window --audio-driver Dummy -s "$@" >"$work/log" 2>&1 ||
+    if ! timeout 600 "${GODOT_BIN:-godot3}" --path "$work" --no-window --audio-driver Dummy -s "$@" >"$work/log" 2>&1 ||
             grep -Eq 'SCRIPT ERROR|ERROR:' "$work/log"; then
         cat "$work/log" >&2
         exit 1

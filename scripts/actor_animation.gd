@@ -1,7 +1,7 @@
 extends Reference
 
 const Catalog = preload("res://scripts/catalog.gd")
-# Player animation frames, the same for all eight facings (see scripts/player_model.gd).
+# Player animation frames, the same for all eight facings (see scripts/player_pixels.gd).
 enum Pose { IDLE, STEP_A, STEP_B, WINDUP, STRIKE, FOLLOW_THROUGH, BREATHE, TIRED, PANT, HIT }
 const PLAYER_ATTACK_SECONDS = 0.34
 const WALK_MOTION_SECONDS = 0.28

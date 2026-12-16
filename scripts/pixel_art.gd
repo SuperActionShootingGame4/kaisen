@@ -336,7 +336,8 @@ static func rows(spec: Dictionary) -> Array:
 	return result
 
 
-static func build(spec: Dictionary, overrides: Dictionary = {}, flash: bool = false) -> ImageTexture:
+# Mipmaps preserve detail in small menu and HUD portraits.
+static func build(spec: Dictionary, overrides: Dictionary = {}, flash: bool = false, mipmaps: bool = false) -> ImageTexture:
 	var lines = rows(spec)
 	var image = Image.new()
 	image.create(lines[0].length(), lines.size(), false, Image.FORMAT_RGBA8)
@@ -347,18 +348,18 @@ static func build(spec: Dictionary, overrides: Dictionary = {}, flash: bool = fa
 			var key = lines[y][x]
 			if key == ".":
 				continue
-			var hex = OUTLINE if key == "k" else overrides.get(key, spec.palette.get(key, "#ff00ff"))
+			var hex = spec.palette.get("k", OUTLINE) if key == "k" else overrides.get(key, spec.palette.get(key, "#ff00ff"))
 			image.set_pixel(x, y, Color("#ffffff") if flash else Color(hex))
 	image.unlock()
 	var texture = ImageTexture.new()
-	texture.create_from_image(image, 0)
+	texture.create_from_image(image, Texture.FLAG_MIPMAPS if mipmaps else 0)
 	return texture
 
 
 # Enemy frames: [idle, attack, damage flash].
 static func enemy_frames(kind: int) -> Array:
 	var spec = EnemyArt.spec(kind)
-	return [build(spec), build(spec, spec.get("attack", {})), build(spec, {}, true)]
+	return [build(spec, {}, false, true), build(spec, spec.get("attack", {}), false, true), build(spec, {}, true, true)]
 
 
 # Enemy frames for each of the eight facings: {Vector2 direction: [idle, attack, damage flash]}.
@@ -381,7 +382,7 @@ static func enemy_views(kind: int) -> Dictionary:
 	var result = {}
 	for facing in rows_by_facing:
 		var spec = {"rows": rows_by_facing[facing], "palette": sprite.palette}
-		result[facing] = [build(spec), build(spec, attack), build(spec, {}, true)]
+		result[facing] = [build(spec, {}, false, true), build(spec, attack, false, true), build(spec, {}, true, true)]
 	return result
 
 
@@ -395,7 +396,7 @@ static func player_views(name: String) -> Dictionary:
 		for facing in rows_by_facing:
 			if not result.has(facing):
 				result[facing] = []
-			result[facing].append(build({"rows": rows_by_facing[facing], "palette": sprite.palette}))
+			result[facing].append(build({"rows": rows_by_facing[facing], "palette": sprite.palette}, {}, false, true))
 	return result
 
 

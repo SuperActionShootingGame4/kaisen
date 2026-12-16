@@ -32,9 +32,9 @@ func click(intent):
 func run():
 	assert(Layout.MENU_LEFT.merge(Layout.MENU_RIGHT) == Rect2(48, 238, 1104, 536))
 	assert(Layout.equipment_origin(Vector2(1200, 676), Vector2(10, 20)) == Vector2(424, 51))
-	var size = Vector2(572, 572)
+	var size = Vector2(720, 720)
 	assert(Layout.board_origin(Layout.GAME_SIZE, Vector2.ZERO, size) == Vector2(222, 0))
-	for screen in [Layout.GAME_SIZE, Vector2(1200, 675), Vector2(1440, 640)]:
+	for screen in [Layout.GAME_SIZE, Vector2(1280, 720), Vector2(1440, 800)]:
 		var origin = Layout.board_origin(screen, Vector2.ZERO, size)
 		var left = Layout.status_bounds(origin, Vector2.ZERO, size)
 		var right = Layout.controls_bounds(screen, origin, Vector2.ZERO, size)
@@ -56,8 +56,9 @@ func run():
 	yield(check_screen(),"completed")
 	click("solo_start")
 	yield(check_screen(),"completed")
-	assert(ui.view == Vector2(13,13))
-	assert(ui.board_view.rect_size == Vector2(572,572))
+	assert(ui.view == Vector2(15,15))
+	assert(ui.board_view.rect_size == size)
+	assert(ui.tilemap.cell_size == Vector2(48, 48) and ui.map_zoom == 1.0)
 	assert(ui.board.x >= 220)
 	click("step_0")
 	assert(ui.held_by_pointer and ui.held_step != Vector2.ZERO)

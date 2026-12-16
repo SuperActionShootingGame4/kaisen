@@ -3,7 +3,7 @@ extends Reference
 # Design notes for the enemy sprites, one per bestiary number. Each note describes the look the name
 # suggests, and the parts build it for scripts/enemy_model.gd: [shape, center, half size, material].
 # Materials are [dark, base, light]; glow keys (e, g, w) are flat colors for lights, eyes and screens.
-# Model space: x to the enemy's left (viewer's right from the front), y up, z forward. 1 unit = 1 pixel.
+# Model space: x to the enemy's left (viewer's right from the front), y up, z forward. 16 model units span the sprite.
 # "human" adds a person's body first (see EnemyModel.expand); the head is centered at (0, 10.4 * height, 0.2).
 # Render with: godot3 --path . --no-window -s tests/render_enemies.gd
 
