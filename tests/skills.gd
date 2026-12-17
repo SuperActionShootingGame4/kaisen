@@ -138,6 +138,7 @@ func _init():
 	s[1].int = 50
 	var bot = enemy(s[2], 306, Vector2(4, 3))
 	bot.kind = 1
+	bot.ability = 1
 	use(s[0], s[1])
 	assert(s[1].sp == Catalog.MAX_SP - Catalog.SKILLS.hack.sp)
 	assert(bot.hacks == 1 and bot.hp <= 1000 - 50 / Catalog.HACK_DIVISOR)
@@ -146,6 +147,7 @@ func _init():
 	s[1].int = 50
 	var wall = enemy(s[2], 307, Vector2(4, 3))
 	wall.kind = 182
+	wall.ability = 182
 	use(s[0], s[1])
 	assert(wall.hp == 0)
 	# An ordinary attack never hacks.
@@ -153,12 +155,14 @@ func _init():
 	s[1].int = 50
 	bot = enemy(s[2], 308, Vector2(4, 3))
 	bot.kind = 1
+	bot.ability = 1
 	s[0]._apply(s[1], {"kind": "attack", "id": bot.id})
 	assert(bot.get("hacks", 0) == 0)
 	# The guardian (No.189) takes no damage until hacked twice or struck GUARDIAN_HITS times.
 	s = setup("whirl")
 	var guardian = enemy(s[2], 309, Vector2(4, 3))
 	guardian.kind = 189
+	guardian.ability = 189
 	for _i in range(Catalog.GUARDIAN_HITS - 1):
 		s[0]._apply(s[1], {"kind": "attack", "id": guardian.id})
 	assert(guardian.hp == 1000)
@@ -168,6 +172,7 @@ func _init():
 	s = setup("guard")
 	var bomb = enemy(s[2], 310, Vector2(0, 6))
 	bomb.kind = 195
+	bomb.ability = 195
 	use(s[0], s[1])
 	assert(bomb.hp == 0)
 

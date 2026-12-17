@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="850" viewBox="0 0 1200 850" font-family="Noto Sans CJK JP, Yu Gothic, Meiryo, sans-serif"><title>オンライン通信のシーケンス</title><desc>上から下へ時間が進む。緑は参加・入力の要求、青はサーバーから返る情報。中央の境界を越える通信が RPC。</desc>
+<marker id="c172f49" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#172f49"/></marker>
+<marker id="c067467" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#067467"/></marker>
+<marker id="c2d56a3" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#2d56a3"/></marker>
+<marker id="c9c4a12" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#9c4a12"/></marker>
+<marker id="c455d75" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#455d75"/></marker>
+<rect x="0" y="0" width="1200" height="850" rx="0" fill="white" stroke="none" stroke-width="1.6"/>
+<rect x="0" y="0" width="1200" height="91" rx="0" fill="#172f49" stroke="none" stroke-width="1.6"/>
+<text x="36" y="41" font-size="29" fill="white" font-weight="700" text-anchor="start">オンライン通信のシーケンス</text>
+<text x="37" y="72" font-size="17" fill="#c4dbea" font-weight="400" text-anchor="start">上から下へ時間が進む。緑は参加・入力の要求、青はサーバーから返る情報。中央の境界を越える通信が RPC。</text>
+<text x="1164" y="42" font-size="21" fill="#84e4d3" font-weight="700" text-anchor="end">KAISEN    /    04</text>
+<rect x="19" y="109" width="240" height="62" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="139.0" y="134.0" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">端末の画面</text>
+<text x="139.0" y="159.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">main.gd</text>
+<polyline points="139,171 139,778" stroke="#b6c9d6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<rect x="312" y="109" width="240" height="62" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="432.0" y="134.0" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">端末の接続処理</text>
+<text x="432.0" y="159.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">session.gd</text>
+<polyline points="432,171 432,778" stroke="#b6c9d6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<rect x="648" y="109" width="240" height="62" rx="10" fill="#e3f6f1" stroke="#067467" stroke-width="1.6"/>
+<text x="768.0" y="134.0" font-size="20" fill="#067467" font-weight="700" text-anchor="middle">サーバーの接続処理</text>
+<text x="768.0" y="159.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">session.gd</text>
+<polyline points="768,171 768,778" stroke="#b6c9d6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<rect x="941" y="109" width="240" height="62" rx="10" fill="#e3f6f1" stroke="#067467" stroke-width="1.6"/>
+<text x="1061.0" y="134.0" font-size="20" fill="#067467" font-weight="700" text-anchor="middle">サーバーの試合</text>
+<text x="1061.0" y="159.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">match.gd</text>
+<polyline points="1061,171 1061,778" stroke="#b6c9d6" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<rect x="24" y="185" width="1152" height="34" rx="5" fill="#edf3f9" stroke="none" stroke-width="1.6"/>
+<text x="600" y="209" font-size="17" fill="#172f49" font-weight="700" text-anchor="middle">01　参加と開始　／　ロビー設定は接続中で最小の席番号の人が変更できる</text>
+<polyline points="139,253 432,253" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<text x="285.5" y="245" font-size="17" fill="#067467" font-weight="700" text-anchor="middle">join</text>
+<polyline points="432,281 768,281" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<text x="600.0" y="273" font-size="17" fill="#067467" font-weight="700" text-anchor="middle">_request_join</text>
+<polyline points="768,310 432,310" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="600.0" y="302" font-size="17" fill="#2d56a3" font-weight="700" text-anchor="middle">_receive_token・_receive_lobby</text>
+<polyline points="432,339 139,339" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="285.5" y="331" font-size="17" fill="#2d56a3" font-weight="700" text-anchor="middle">changed</text>
+<polyline points="432,364 768,364" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<text x="600.0" y="356" font-size="17" fill="#067467" font-weight="700" text-anchor="middle">_request_ready</text>
+<polyline points="768,389 1061,389" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<text x="914.5" y="381" font-size="17" fill="#067467" font-weight="700" text-anchor="middle">全員準備 → begin</text>
+<rect x="24" y="405" width="1152" height="34" rx="5" fill="#edf3f9" stroke="none" stroke-width="1.6"/>
+<text x="600" y="429" font-size="17" fill="#172f49" font-weight="700" text-anchor="middle">02　行動の受付　／　同じターンでも sequence を増やして選び直せる</text>
+<polyline points="139,476 432,476" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<text x="285.5" y="468" font-size="17" fill="#067467" font-weight="700" text-anchor="middle">send_action</text>
+<polyline points="432,501 768,501" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<text x="600.0" y="493" font-size="17" fill="#067467" font-weight="700" text-anchor="middle">_request_action</text>
+<polyline points="768,526 1061,526" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<text x="914.5" y="518" font-size="17" fill="#067467" font-weight="700" text-anchor="middle">席番号を特定して submit</text>
+<polyline points="1061,555 768,555" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="914.5" y="547" font-size="17" fill="#2d56a3" font-weight="700" text-anchor="middle">受理後に decisions() を取得</text>
+<polyline points="768,580 432,580" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="600.0" y="572" font-size="17" fill="#2d56a3" font-weight="700" text-anchor="middle">_receive_decisions</text>
+<polyline points="432,605 139,605" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="285.5" y="597" font-size="17" fill="#2d56a3" font-weight="700" text-anchor="middle">decisions_received</text>
+<rect x="24" y="620" width="1152" height="34" rx="5" fill="#edf3f9" stroke="none" stroke-width="1.6"/>
+<text x="600" y="644" font-size="17" fill="#172f49" font-weight="700" text-anchor="middle">03　ターンの確定と配信　／　試合開始時と再接続時も本人用の状態を送る</text>
+<polyline points="768,689 1061,689" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<text x="914.5" y="681" font-size="17" fill="#067467" font-weight="700" text-anchor="middle">advance(now)</text>
+<polyline points="1061,719 768,719" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="914.5" y="711" font-size="17" fill="#2d56a3" font-weight="700" text-anchor="middle">進行後に floor_view を取得</text>
+<polyline points="768,746 432,746" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="600.0" y="738" font-size="17" fill="#2d56a3" font-weight="700" text-anchor="middle">_receive_state</text>
+<polyline points="432,774 139,774" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="285.5" y="766" font-size="17" fill="#2d56a3" font-weight="700" text-anchor="middle">snapshot_received</text>
+<rect x="28" y="794" width="1144" height="44" rx="10" fill="#edf3f9" stroke="none" stroke-width="1.6"/>
+<text x="600" y="823" font-size="17" fill="#172f49" font-weight="700" text-anchor="middle">切断中は absent に席を記録。同じ招待コードと元の席のトークンで再参加すると、決定状況と盤面を再送する。</text>
+</svg>

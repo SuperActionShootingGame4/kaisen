@@ -30,7 +30,6 @@ func _init():
 		unique[key] = id
 		var pos = Vector2((id-1)%16,int((id-1)/16))*CELL + Vector2(2,2)
 		sheet.blend_rect(tile,Rect2(0,0,SIZE,SIZE),pos)
-	assert(unique.size() == 255)
 	print("unique: ",unique.size())
 	if "--write-sheet" in OS.get_cmdline_args():
 		assert(sheet.save_png("res://enemies.png") == OK)

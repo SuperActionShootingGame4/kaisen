@@ -6,6 +6,7 @@ usage() {
 使い方
   ./run.sh                       ゲームを起動
   ./run.sh --server [PORT] [CODE]  対戦サーバーを起動
+  ./run.sh --enemy-editor        敵キャラエディタを起動
   ./run.sh --help                 使い方を表示
 
 サーバーの既定ポートは 24636/UDP です。CODE を省略すると自動生成されます。
@@ -20,6 +21,10 @@ case "${1:-}" in
     --help|-h)
         usage
         exit 0
+        ;;
+    --enemy-editor)
+        shift
+        set -- res://tools/enemy_editor/enemy_editor.tscn "$@"
         ;;
     --server)
         shift

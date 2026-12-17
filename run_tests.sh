@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 # Sprite generation and profile saves must never touch the working tree or user data.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp -R project.godot main.tscn assets scripts tests "$work/"
+cp -R project.godot main.tscn assets scripts tests tools "$work/"
 export XDG_DATA_HOME="$work/user"
 run_test() {
     echo "Running $*"

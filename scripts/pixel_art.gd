@@ -8,7 +8,6 @@ const OUTLINE = "#160f1f"
 
 const EnemyArt = preload("res://scripts/enemy_art.gd")
 const EnemyModel = preload("res://scripts/enemy_model.gd")
-const EnemySprites = preload("res://scripts/enemy_sprites.gd")
 const PlayerSprites = preload("res://scripts/player_sprites.gd")
 
 const LIGHT_ARMOR = [
@@ -356,34 +355,45 @@ static func build(spec: Dictionary, overrides: Dictionary = {}, flash: bool = fa
 	return texture
 
 
-# Enemy frames: [idle, attack, damage flash].
-static func enemy_frames(kind: int) -> Array:
-	var spec = EnemyArt.spec(kind)
-	return [build(spec, {}, false, true), build(spec, spec.get("attack", {}), false, true), build(spec, {}, true, true)]
-
-
 # Enemy frames for each of the eight facings: {Vector2 direction: [idle, attack, damage flash]}.
-# Enemies with a rendered design use its front, back, right, front right and back right views (they
-# face screen right; the left-hand views are their mirrors). Others use the single procedural sprite.
 static func enemy_views(kind: int) -> Dictionary:
-	if not EnemySprites.SPRITES.has(kind):
-		var frames = enemy_frames(kind)
-		var same = {}
-		for facing in [Vector2.DOWN, Vector2.UP, Vector2.RIGHT, Vector2.LEFT,
-				Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1), Vector2(-1, 1)]:
-			same[facing] = frames
-		return same
-	var sprite = EnemySprites.SPRITES[kind]
+	var sprite = EnemyArt.finished_sprite(kind)
+	return shape_views(EnemyArt.Book.info(kind)) if sprite.empty() else sprite_views(sprite)
+
+
+# An enemy drawn from its shape has one picture for every side.
+static func shape_views(info: Dictionary) -> Dictionary:
+	var spec = EnemyArt.shape_spec(info)
+	return _same_frames([build(spec, {}, false, true), build(spec, spec.attack, false, true), build(spec, {}, true, true)])
+
+
+# A rendered design or five hand-drawn views give the front, back, right, front right and back right (they
+# face screen right; the left-hand views are their mirrors). A single hand-drawn view serves every side.
+static func sprite_views(sprite: Dictionary) -> Dictionary:
 	var attack = {}
 	for key in ["e", "g", "w"]:
 		if sprite.palette.has(key):
 			attack[key] = "#" + Color(sprite.palette[key]).lightened(0.45).to_html(false)
+	if sprite.views.size() == 1:
+		return _same_frames(_sprite_frames(sprite.views[0], sprite.palette, attack))
 	var rows_by_facing = _facings(sprite.views)
 	var result = {}
 	for facing in rows_by_facing:
-		var spec = {"rows": rows_by_facing[facing], "palette": sprite.palette}
-		result[facing] = [build(spec, {}, false, true), build(spec, attack, false, true), build(spec, {}, true, true)]
+		result[facing] = _sprite_frames(rows_by_facing[facing], sprite.palette, attack)
 	return result
+
+
+static func _sprite_frames(rows: Array, palette: Dictionary, attack: Dictionary) -> Array:
+	var spec = {"rows": rows, "palette": palette}
+	return [build(spec, {}, false, true), build(spec, attack, false, true), build(spec, {}, true, true)]
+
+
+static func _same_frames(frames: Array) -> Dictionary:
+	var same = {}
+	for facing in [Vector2.DOWN, Vector2.UP, Vector2.RIGHT, Vector2.LEFT,
+			Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1), Vector2(-1, 1)]:
+		same[facing] = frames
+	return same
 
 
 # Player frames for each of the eight facings: {Vector2 direction: [one texture per pose]}, poses in the

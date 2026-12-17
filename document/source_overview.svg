@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 426" role="img" aria-labelledby="title desc">
+<title id="title">Kaisen の入力から描画まで</title>
+<desc id="desc">画面から Session に行動を送り、試合側がターンを確定する。参加者ごとに見える範囲を取り出し Session 経由で画面に戻す。</desc>
+<defs>
+<marker id="a" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path fill="#087963" d="M0 0L7 3.5L0 7Z"/></marker>
+<marker id="b" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path fill="#3158aa" d="M0 0L7 3.5L0 7Z"/></marker>
+<style>
+text{font:18px 'Noto Sans CJK JP',sans-serif;text-anchor:middle;fill:#193249}
+.file{font:bold 26px monospace}.head{font-weight:bold;fill:white}
+.go{fill:#087963;font-weight:bold}.back{fill:#3158aa;font-weight:bold}
+</style></defs>
+<rect width="1080" height="426" rx="16" fill="#f2f6fa"/>
+<rect x="20" y="20" width="1040" height="48" rx="8" fill="#18354f"/>
+<text x="540" y="51" class="head">project.godot　→　main.tscn　→　DeepRelay（Control）　→　main.gd が Session を追加</text>
+<g fill="white" stroke="#c2d1df" stroke-width="2">
+<rect x="20" y="96" width="252" height="236" rx="12"/><rect x="414" y="96" width="252" height="236" rx="12"/><rect x="808" y="96" width="252" height="236" rx="12"/>
+</g>
+<path d="M275 184H408" fill="none" stroke="#087963" stroke-width="3" marker-end="url(#a)" marker-mid="url(#a)"/>
+<path d="M669 184H802" stroke="#087963" stroke-width="3" marker-end="url(#a)"/>
+<path d="M410 268H278" stroke="#3158aa" stroke-width="3" marker-end="url(#b)"/>
+<path d="M804 268H672" stroke="#3158aa" stroke-width="3" marker-end="url(#b)"/>
+<text x="343" y="166" class="go">① 行動を選択</text><text x="737" y="166" class="go">② 受付・検証</text>
+<text x="737" y="250" class="back">③ 個別の視界</text><text x="343" y="250" class="back">④ 画面を更新</text>
+<text x="146" y="135" class="file">main.gd</text><text x="540" y="135" class="file">session.gd</text><text x="934" y="135" class="file">match.gd</text>
+<text x="146" y="171">入力と描画</text><text x="540" y="171">接続と進行管理</text><text x="934" y="171">試合ルールと全状態</text>
+<path stroke="#d4dee8" d="M40 191H252M434 191H646M828 191H1040"/>
+<text x="146" y="226">_input → _choose</text><text x="146" y="261">_snapshot → state</text><text x="146" y="302">盤面・HUD・結果</text>
+<text x="540" y="226">send_action</text><text x="540" y="261">_process → advance</text><text x="540" y="302">_publish_state</text>
+<text x="934" y="226">submit → inputs</text><text x="934" y="261">advance → 行動解決</text><text x="934" y="302">floor_view(slot, now)</text>
+<text x="540" y="374" class="go">ソロ　　同じプロセス内で Session が試合を進める</text>
+<text x="540" y="405" class="back">オンライン　　端末の Session ⇄ RPC ⇄ 専用サーバーの Session が試合を進める</text>
+</svg>

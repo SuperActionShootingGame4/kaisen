@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="850" viewBox="0 0 1200 850" font-family="Noto Sans CJK JP, Yu Gothic, Meiryo, sans-serif"><title>操作から描画まで　右へ1歩進む例</title><desc>現在地 (4, 3) から (5, 3) へ移動する。通常の対戦中に L キーを押したとき、どこで何を確認するかを追う。</desc>
+<marker id="c172f49" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#172f49"/></marker>
+<marker id="c067467" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#067467"/></marker>
+<marker id="c2d56a3" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#2d56a3"/></marker>
+<marker id="c9c4a12" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#9c4a12"/></marker>
+<marker id="c455d75" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#455d75"/></marker>
+<rect x="0" y="0" width="1200" height="850" rx="0" fill="white" stroke="none" stroke-width="1.6"/>
+<rect x="0" y="0" width="1200" height="91" rx="0" fill="#172f49" stroke="none" stroke-width="1.6"/>
+<text x="36" y="41" font-size="29" fill="white" font-weight="700" text-anchor="start">操作から描画まで　右へ1歩進む例</text>
+<text x="37" y="72" font-size="17" fill="#c4dbea" font-weight="400" text-anchor="start">現在地 (4, 3) から (5, 3) へ移動する。通常の対戦中に L キーを押したとき、どこで何を確認するかを追う。</text>
+<text x="1164" y="42" font-size="21" fill="#84e4d3" font-weight="700" text-anchor="end">KAISEN    /    05</text>
+<rect x="24" y="112" width="1152" height="151" rx="10" fill="#f3f6fa" stroke="none" stroke-width="1.6"/>
+<rect x="24" y="112" width="167" height="151" rx="10" fill="#2d56a3" stroke="none" stroke-width="1.6"/>
+<text x="107" y="180.5" font-size="19" fill="white" font-weight="700" text-anchor="middle">01　入力</text>
+<text x="107" y="210.5" font-size="16" fill="white" font-weight="400" text-anchor="middle">main.gd</text>
+<rect x="24" y="279" width="1152" height="137" rx="10" fill="#f3f6fa" stroke="none" stroke-width="1.6"/>
+<rect x="24" y="279" width="167" height="137" rx="10" fill="#067467" stroke="none" stroke-width="1.6"/>
+<text x="107" y="340.5" font-size="19" fill="white" font-weight="700" text-anchor="middle">02　受付</text>
+<text x="107" y="370.5" font-size="16" fill="white" font-weight="400" text-anchor="middle">session → match</text>
+<rect x="24" y="432" width="1152" height="195" rx="10" fill="#f3f6fa" stroke="none" stroke-width="1.6"/>
+<rect x="24" y="432" width="167" height="195" rx="10" fill="#9c4a12" stroke="none" stroke-width="1.6"/>
+<text x="107" y="522.5" font-size="19" fill="white" font-weight="700" text-anchor="middle">03　実行</text>
+<text x="107" y="552.5" font-size="16" fill="white" font-weight="400" text-anchor="middle">match.gd</text>
+<rect x="24" y="643" width="1152" height="134" rx="10" fill="#f3f6fa" stroke="none" stroke-width="1.6"/>
+<rect x="24" y="643" width="167" height="134" rx="10" fill="#2d56a3" stroke="none" stroke-width="1.6"/>
+<text x="107" y="703.0" font-size="19" fill="white" font-weight="700" text-anchor="middle">04　描画</text>
+<text x="107" y="733.0" font-size="16" fill="white" font-weight="400" text-anchor="middle">main → 描画部品</text>
+<rect x="212" y="134" width="260" height="67" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="342.0" y="161.5" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">_input → action</text>
+<text x="342.0" y="186.5" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">KEY_L → STEP</text>
+<polyline points="472,167 536,167" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<rect x="538" y="134" width="270" height="67" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="673.0" y="161.5" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">_step</text>
+<text x="673.0" y="186.5" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">右の床と壁角を確認</text>
+<polyline points="808,167 869,167" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<rect x="871" y="134" width="282" height="67" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="1012.0" y="161.5" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">_choose</text>
+<text x="1012.0" y="186.5" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">move と移動先を指定</text>
+<text x="223" y="241" font-size="17" fill="#455d75" font-weight="400" text-anchor="start">成長中は能力を選択。壁なら送信せず、敵がいれば向きを変えて think を送る。</text>
+<polyline points="1012,201 1012,295" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<rect x="871" y="297" width="282" height="70" rx="10" fill="#e3f6f1" stroke="#067467" stroke-width="1.6"/>
+<text x="1012.0" y="326.0" font-size="20" fill="#067467" font-weight="700" text-anchor="middle">send_action</text>
+<text x="1012.0" y="351.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">試合番号・ターン・送信順</text>
+<polyline points="871,332 810,332" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<rect x="538" y="297" width="270" height="70" rx="10" fill="#e3f6f1" stroke="#067467" stroke-width="1.6"/>
+<text x="673.0" y="326.0" font-size="20" fill="#067467" font-weight="700" text-anchor="middle">submit</text>
+<text x="673.0" y="351.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">期限・席・入力形式を検査</text>
+<polyline points="538,332 474,332" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<rect x="212" y="297" width="260" height="70" rx="10" fill="#e3f6f1" stroke="#067467" stroke-width="1.6"/>
+<text x="342.0" y="326.0" font-size="20" fill="#067467" font-weight="700" text-anchor="middle">inputs[slot]</text>
+<text x="342.0" y="351.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">行動予定を保存</text>
+<text x="510" y="398" font-size="17" fill="#455d75" font-weight="400" text-anchor="start">受理しても位置は (4, 3) のまま。期限切れ、古い入力、不正な座標は受理されない。</text>
+<polyline points="342,367 342,451" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<text x="360" y="410" font-size="16" fill="#067467" font-weight="700" text-anchor="start">ターン確定</text>
+<rect x="212" y="453" width="260" height="70" rx="10" fill="#fff2db" stroke="#9c4a12" stroke-width="1.6"/>
+<text x="342.0" y="482.0" font-size="20" fill="#9c4a12" font-weight="700" text-anchor="middle">_resolve → _apply</text>
+<text x="342.0" y="507.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">状態異常で中断する場合あり</text>
+<polyline points="472,488 536,488" stroke="#9c4a12" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c9c4a12)"/>
+<rect x="538" y="453" width="270" height="70" rx="10" fill="#fff2db" stroke="#9c4a12" stroke-width="1.6"/>
+<text x="673.0" y="482.0" font-size="20" fill="#9c4a12" font-weight="700" text-anchor="middle">move_player</text>
+<text x="673.0" y="507.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">実行時点で通行できる？</text>
+<polyline points="808,488 869,488" stroke="#9c4a12" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c9c4a12)"/>
+<text x="839" y="478" font-size="16" fill="#9c4a12" font-weight="400" text-anchor="middle">可</text>
+<rect x="871" y="453" width="282" height="70" rx="10" fill="#fff2db" stroke="#9c4a12" stroke-width="1.6"/>
+<text x="1012.0" y="482.0" font-size="20" fill="#9c4a12" font-weight="700" text-anchor="middle">位置を (5, 3) に更新</text>
+<text x="1012.0" y="507.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">向き・歩行状態を記録</text>
+<polyline points="673,523 673,555" stroke="#9c4a12" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c9c4a12)"/>
+<rect x="538" y="557" width="270" height="50" rx="10" fill="#fff2db" stroke="#9c4a12" stroke-width="1.6"/>
+<text x="673.0" y="589.0" font-size="20" fill="#9c4a12" font-weight="700" text-anchor="middle">不可なら移動を中止</text>
+<text x="224" y="558" font-size="17" fill="#455d75" font-weight="400" text-anchor="start">他の人が移動予定なら</text>
+<text x="224" y="586" font-size="17" fill="#455d75" font-weight="400" text-anchor="start">先に解決し、空きを再確認。</text>
+<text x="1020" y="561" font-size="16" fill="#455d75" font-weight="400" text-anchor="middle">最上階の出口なら勝利。</text>
+<text x="1020" y="589" font-size="16" fill="#455d75" font-weight="400" text-anchor="middle">通常は罠の発動・探索へ。</text>
+<polyline points="1139,523 1139,632 1012,632 1012,664" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<polyline points="673,607 673,632 1012,632" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="871" y="666" width="282" height="70" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="1012.0" y="695.0" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">floor_view</text>
+<text x="1012.0" y="720.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">ターン処理後の視界を抽出</text>
+<polyline points="871,701 810,701" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<rect x="538" y="666" width="270" height="70" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="673.0" y="695.0" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">_snapshot</text>
+<text x="673.0" y="720.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">state と受信時刻を更新</text>
+<polyline points="538,701 474,701" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<rect x="212" y="666" width="260" height="70" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="342.0" y="695.0" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">_draw_game</text>
+<text x="342.0" y="720.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">盤面とHUDを再描画</text>
+<rect x="28" y="794" width="1144" height="44" rx="10" fill="#edf3f9" stroke="none" stroke-width="1.6"/>
+<text x="600" y="823" font-size="17" fill="#172f49" font-weight="700" text-anchor="middle">自動歩行も1歩ずつ送信する。画面は受信した位置と動作を基に、actor_animation.gd で歩行を補間する。</text>
+</svg>

@@ -2,6 +2,7 @@ extends Reference
 
 const Book = preload("res://scripts/bestiary.gd")
 const Sprites = preload("res://scripts/enemy_sprites.gd")
+const Pixels = preload("res://scripts/enemy_pixels.gd")
 const PALETTES = [
 	["#5a2547","#cc405d","#ff9980","#ffcb51","#64faff"],
 	["#172e59","#337ac5","#89eaff","#ffd272","#ff574b"],
@@ -21,6 +22,8 @@ const PALETTES = [
 # Front-facing bestiary art. Each primitive paints both halves directly on
 # the final grid. Coordinates are inclusive, measured from the top left.
 const SIZE = preload("res://scripts/enemy_model.gd").SIZE
+# The palette keys that "colors" may override besides "b", the trim: shadow, body, highlight, unused, eyes.
+const SHAPE_COLORS = ["d", "a", "h", "", "e"]
 const PEOPLE = ["punk", "hood", "ninja", "guard", "gun", "mask", "suit", "lady",
 	"fist", "bot", "samurai", "king", "queen", "rider"]
 
@@ -359,14 +362,33 @@ class Painter:
 
 
 static func spec(id: int) -> Dictionary:
-	if Sprites.SPRITES.has(id):
-		var sprite = Sprites.SPRITES[id]
+	var sprite = finished_sprite(id)
+	if not sprite.empty():
 		return {"rows": sprite.views[0], "palette": sprite.palette}
-	var lines = Painter.new().draw(Book.DATA[id][6], id, id in Book.BOSSES)
+	return shape_spec(Book.info(id))
+
+
+# The finished picture of an enemy with a rendered design or hand-drawn pixels: {"palette", "views"}.
+# Empty for one that is drawn from its shape.
+static func finished_sprite(id: int) -> Dictionary:
+	match Book.info(id).art:
+		"design":
+			return Sprites.SPRITES[id]
+		"pixels":
+			return Pixels.SPRITES[id]
+	return {}
+
+
+# The front view drawn from the shape, look, colors and boss parameters.
+static func shape_spec(info: Dictionary) -> Dictionary:
+	var id = info.look
+	var lines = Painter.new().draw(info.shape, id, info.boss)
 	var pixels = _outline(_light(lines))
 	var style = (id * 13 + int(id / 9)) % 12
-	var pal = PALETTES[7 if id in [128,150,229,255] else style]
-	var trim = PALETTES[(id * 7 + int(id / 12)) % 12][2]
+	var pal = PALETTES[7 if id in [128,150,229,255] else style].duplicate()
+	var trim = info.colors.get("b", PALETTES[(id * 7 + int(id / 12)) % 12][2])
+	for i in range(SHAPE_COLORS.size()):
+		pal[i] = info.colors.get(SHAPE_COLORS[i], pal[i])
 	var deep = Color(pal[0]).linear_interpolate(Color("#1c1030"), 0.45)
 	var shine = Color(pal[2]).linear_interpolate(Color("#fff6e0"), 0.55)
 	return {"rows":pixels, "palette":{"D":"#" + deep.to_html(false),"d":pal[0],"a":pal[1],"h":pal[2],

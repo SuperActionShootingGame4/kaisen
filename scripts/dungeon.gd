@@ -53,11 +53,12 @@ static func walk_distances(cells: Dictionary, start: Vector2, limit: int = 400) 
 
 
 static func generate(rng: RandomNumberGenerator, number: int, last: bool = false) -> Dictionary:
+	var table = Book.spawn_table(number)
 	for _attempt in range(50):
-		var floor_data = _layout(rng, number)
+		var floor_data = _layout(rng, number, table)
 		if not _valid(floor_data, number):
 			continue
-		var locked = last or number in Book.BOSSES or number == 254
+		var locked = last or Book.is_boss(number) or number == 254
 		if locked and not _place_boss(floor_data, number):
 			continue
 		_place_traps(rng, floor_data, number, int(min(9, 3 + number / 4)), locked)
@@ -101,8 +102,9 @@ static func _place_boss(data: Dictionary, number: int) -> bool:
 # One zone per player. Zones of players beyond the fourth reuse a corner, but each is a separate copy
 # with its own enemies and supplies, and players only meet others of the same zone.
 static func generate_private(rng: RandomNumberGenerator, number: int, count: int = 4) -> Array:
+	var table = Book.spawn_table(number)
 	for _attempt in range(50):
-		var layout = _private_layout(rng, number)
+		var layout = _private_layout(rng, number, table)
 		if not _valid(layout, number, 27, 31):
 			continue
 		if number >= TRAP_FLOOR:
@@ -142,7 +144,7 @@ static func _place_traps(rng: RandomNumberGenerator, data: Dictionary, number: i
 
 
 # One quarter of the floor: a loop with two passages across it and a room on either side of them.
-static func _private_layout(rng: RandomNumberGenerator, number: int) -> Dictionary:
+static func _private_layout(rng: RandomNumberGenerator, number: int, table: Dictionary) -> Dictionary:
 	var cells = {}
 	var left = rng.randi_range(3, 6)
 	var right = rng.randi_range(21, 24)
@@ -187,7 +189,7 @@ static func _private_layout(rng: RandomNumberGenerator, number: int) -> Dictiona
 		if not taken.has(cell) and cell != guard_spots[0] and distance(cell, entry) >= 3 and distance(cell, exit) >= 2:
 			spots.append(cell)
 	rng_shuffle(spots, rng)
-	var kinds = _private_kinds(rng, number)
+	var kinds = Book.draw_kinds(rng, table, PRIVATE_ENEMY_COUNT)
 	var enemies = [Catalog.enemy(kinds[0], number, 100, guard_spots[0])]
 	for i in range(1, kinds.size()):
 		enemies.append(Catalog.enemy(kinds[i], number, 100 + i, spots.pop_back()))
@@ -197,15 +199,6 @@ static func _private_layout(rng: RandomNumberGenerator, number: int) -> Dictiona
 	if rng.randi_range(0, 1) == 1:
 		_flip_layout(layout)
 	return layout
-
-
-# The enemies of a walled-off floor: the floor's own resident first, the rest drawn from the residents
-# of the floors up to this one.
-static func _private_kinds(rng: RandomNumberGenerator, number: int) -> Array:
-	var kinds = [number]
-	for _i in range(1, PRIVATE_ENEMY_COUNT):
-		kinds.append(rng.randi_range(1, number))
-	return kinds
 
 
 # Mirrors a quarter top to bottom within its own rows, keeping the exit on the inner edge.
@@ -259,7 +252,7 @@ static func _corner(pos: Vector2, slot: int) -> Vector2:
 	return Vector2(x, y)
 
 
-static func _layout(rng: RandomNumberGenerator, number: int) -> Dictionary:
+static func _layout(rng: RandomNumberGenerator, number: int, table: Dictionary) -> Dictionary:
 	var vertical = rng.randi_range(0, 1) == 1
 	var width = HEIGHT if vertical else WIDTH
 	var height = WIDTH if vertical else HEIGHT
@@ -300,9 +293,10 @@ static func _layout(rng: RandomNumberGenerator, number: int) -> Dictionary:
 	rng_shuffle(guarded, rng)
 	rng_shuffle(open, rng)
 	var enemies = []
-	for i in range(int(min(10, 3 + (number - 1) / 4))):
+	var kinds = Book.draw_kinds(rng, table, int(min(10, 3 + (number - 1) / 4)))
+	for i in range(kinds.size()):
 		var pos = guarded.pop_back() if i % 2 == 0 else open.pop_back()
-		enemies.append(Catalog.enemy(_enemy_kind(rng, number, i), number, 100 + i,
+		enemies.append(Catalog.enemy(kinds[i], number, 100 + i,
 			_orient(pos, width, vertical, flip)))
 	var loot = []
 	for kind in ["pack", "pack", "pack", "pack", "gold", "gold", "gold", "gear", "gear", "gear"]:
@@ -315,20 +309,6 @@ static func _layout(rng: RandomNumberGenerator, number: int) -> Dictionary:
 		oriented_cells[_orient(pos, width, vertical, flip)] = true
 	return {"cells": oriented_cells, "entry": _orient(entry, width, vertical, flip), "exit": _orient(exit, width, vertical, flip),
 		"enemies": enemies, "loot": loot, "shop": shop, "stock": 2, "traps": []}
-
-
-static func _enemy_kind(rng: RandomNumberGenerator, number: int, index: int) -> int:
-	# The numbered resident guards the short path. Nearby earlier residents fill its block.
-	var top = min(number, 253)
-	while top in Book.BOSSES:
-		top -= 1
-	if index == 0 or (top in [82,109,179,222] and index < 3):
-		return top
-	var pool = []
-	for id in range(max(Book.block_start(top), top - 6), top + 1):
-		if not id in Book.BOSSES:
-			pool.append(id)
-	return pool[rng.randi_range(0, pool.size() - 1)]
 
 
 # A winding corridor that keeps between min_offset and max_offset tiles to one side of the center line.

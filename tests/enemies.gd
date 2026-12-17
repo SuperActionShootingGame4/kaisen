@@ -14,12 +14,12 @@ func _init():
 		var twins = 0
 		for e in zone.enemies:
 			types[e.kind] = true
-			assert(e.hp == Book.DATA[e.kind][2] and e.agi == Book.DATA[e.kind][5])
-			assert(not e.kind in Book.BOSSES or e.kind == n)
+			assert(e.hp == Book.info(e.kind).hp and e.agi == Book.info(e.kind).agi)
+			assert(not Book.is_boss(e.kind) or e.kind == n)
 			if e.kind == 254:
 				twins += 1
 		assert(twins == 2 if n==254 else twins==0)
-		assert(Game.Dungeon.boss_alive(zone) == (n in Book.BOSSES or n == 254))
+		assert(Game.Dungeon.boss_alive(zone) == (Book.is_boss(n) or n == 254))
 	assert(types.size()==255)
 	print("All 255 floors and residents OK")
 	game.rng.seed = 5678
@@ -80,7 +80,7 @@ func test_skills(game,p):
 	var caster = Catalog.enemy(17, 17, 99, Vector2(11,10))
 	assert(not rules.special(caster, victim, 1))
 	assert(caster.engaged and victim.effects.noise == game.turn + 2)
-	caster.kind = 213
+	caster.ability = 213
 	assert(not rules.special(caster, victim, 1))
 	assert(victim.effects.no_shot == game.turn + 3)
 	var a = Catalog.enemy(254,254,100,Vector2(15,15))

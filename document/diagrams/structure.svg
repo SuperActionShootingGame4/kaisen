@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="850" viewBox="0 0 1200 850" font-family="Noto Sans CJK JP, Yu Gothic, Meiryo, sans-serif"><title>ソースコード構成図</title><desc>scripts/ 全30本を役割別に配置。矢印は主な呼び出しとデータの流れを示す。</desc>
+<marker id="c172f49" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#172f49"/></marker>
+<marker id="c067467" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#067467"/></marker>
+<marker id="c2d56a3" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#2d56a3"/></marker>
+<marker id="c9c4a12" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#9c4a12"/></marker>
+<marker id="c455d75" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#455d75"/></marker>
+<rect x="0" y="0" width="1200" height="850" rx="0" fill="white" stroke="none" stroke-width="1.6"/>
+<rect x="0" y="0" width="1200" height="91" rx="0" fill="#172f49" stroke="none" stroke-width="1.6"/>
+<text x="36" y="41" font-size="29" fill="white" font-weight="700" text-anchor="start">ソースコード構成図</text>
+<text x="37" y="72" font-size="17" fill="#c4dbea" font-weight="400" text-anchor="start">scripts/ 全30本を役割別に配置。矢印は主な呼び出しとデータの流れを示す。</text>
+<text x="1164" y="42" font-size="21" fill="#84e4d3" font-weight="700" text-anchor="end">KAISEN    /    01</text>
+<rect x="30" y="118" width="320" height="72" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="190.0" y="148.0" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">main.gd</text>
+<text x="190.0" y="173.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">画面・入力・表示状態</text>
+<rect x="440" y="118" width="320" height="72" rx="10" fill="#e3f6f1" stroke="#067467" stroke-width="1.6"/>
+<text x="600.0" y="148.0" font-size="20" fill="#067467" font-weight="700" text-anchor="middle">session.gd</text>
+<text x="600.0" y="173.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">接続・試合の開始・配信</text>
+<rect x="850" y="118" width="320" height="72" rx="10" fill="#fff2db" stroke="#9c4a12" stroke-width="1.6"/>
+<text x="1010.0" y="148.0" font-size="20" fill="#9c4a12" font-weight="700" text-anchor="middle">match.gd</text>
+<text x="1010.0" y="173.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">全員の状態・行動解決・勝敗</text>
+<polyline points="350,137 438,137" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<polyline points="440,174 352,174" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="395" y="129" font-size="15" fill="#067467" font-weight="400" text-anchor="middle">行動</text>
+<text x="395" y="166" font-size="15" fill="#2d56a3" font-weight="400" text-anchor="middle">結果</text>
+<polyline points="760,137 848,137" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<polyline points="850,174 762,174" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="805" y="129" font-size="15" fill="#067467" font-weight="400" text-anchor="middle">行動</text>
+<text x="805" y="166" font-size="15" fill="#2d56a3" font-weight="400" text-anchor="middle">結果</text>
+<polyline points="190,190 190,226" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<polyline points="600,190 600,226" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<polyline points="1010,190 1010,226" stroke="#9c4a12" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c9c4a12)"/>
+<rect x="30" y="228" width="350" height="320" rx="10" fill="white" stroke="#bdcddc" stroke-width="1.6"/>
+<rect x="31" y="229" width="348" height="40" rx="10" fill="#ecf2ff" stroke="none" stroke-width="1.6"/>
+<text x="45" y="256" font-size="19" fill="#2d56a3" font-weight="700" text-anchor="start">画面と入力</text>
+<text x="44" y="293.375" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">input_handler.gd</text>
+<text x="366" y="293.375" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">操作の分類</text>
+<text x="44" y="328.125" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">menu_renderer.gd</text>
+<text x="366" y="328.125" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">メニュー・結果</text>
+<text x="44" y="362.875" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">board_renderer.gd</text>
+<text x="366" y="362.875" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">盤面と視界</text>
+<text x="44" y="397.625" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">hud_renderer.gd</text>
+<text x="366" y="397.625" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">能力・操作欄</text>
+<text x="44" y="432.375" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">actor_animation.gd</text>
+<text x="366" y="432.375" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">動きとポーズ</text>
+<text x="44" y="467.125" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">ui_draw.gd</text>
+<text x="366" y="467.125" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">共通描画</text>
+<text x="44" y="501.875" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">ui_layout.gd</text>
+<text x="366" y="501.875" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">位置と寸法</text>
+<text x="44" y="536.625" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">ui_theme.gd</text>
+<text x="366" y="536.625" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">配色と書体</text>
+<rect x="425" y="228" width="350" height="90" rx="10" fill="white" stroke="#bdcddc" stroke-width="1.6"/>
+<rect x="426" y="229" width="348" height="40" rx="10" fill="#e3f6f1" stroke="none" stroke-width="1.6"/>
+<text x="440" y="256" font-size="19" fill="#067467" font-weight="700" text-anchor="start">端末の設定</text>
+<text x="439" y="300.0" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">profile_store.gd</text>
+<text x="761" y="300.0" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">名前・キャラ・色</text>
+<rect x="820" y="228" width="350" height="320" rx="10" fill="white" stroke="#bdcddc" stroke-width="1.6"/>
+<rect x="821" y="229" width="348" height="40" rx="10" fill="#fff2db" stroke="none" stroke-width="1.6"/>
+<text x="835" y="256" font-size="19" fill="#9c4a12" font-weight="700" text-anchor="start">試合のルールと定義</text>
+<text x="834" y="293.375" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">dungeon.gd</text>
+<text x="1156" y="293.375" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">地形・経路・視界</text>
+<text x="834" y="328.125" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">cpu_ai.gd</text>
+<text x="1156" y="328.125" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">CPU参加者の選択</text>
+<text x="834" y="362.875" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">player_skills.gd</text>
+<text x="1156" y="362.875" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">スキル実行</text>
+<text x="834" y="397.625" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">player_stats.gd</text>
+<text x="1156" y="397.625" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">実効能力値</text>
+<text x="834" y="432.375" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">enemy_rules.gd</text>
+<text x="1156" y="432.375" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">敵行動・状態異常</text>
+<text x="834" y="467.125" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">catalog.gd</text>
+<text x="1156" y="467.125" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">装備・計算式</text>
+<text x="834" y="501.875" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">bestiary.gd</text>
+<text x="1156" y="501.875" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">敵情報・出現表</text>
+<text x="834" y="536.625" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">enemy_data.gd</text>
+<text x="1156" y="536.625" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">敵255種の定義</text>
+<rect x="425" y="353" width="350" height="195" rx="10" fill="white" stroke="#bdcddc" stroke-width="1.6"/>
+<rect x="426" y="354" width="348" height="40" rx="10" fill="#ecf2ff" stroke="none" stroke-width="1.6"/>
+<text x="440" y="381" font-size="19" fill="#2d56a3" font-weight="700" text-anchor="start">画像の読み込み</text>
+<text x="439" y="416.3" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">pixel_art.gd</text>
+<text x="761" y="416.3" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">テクスチャ変換</text>
+<text x="439" y="446.9" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">player_sprites.gd</text>
+<text x="761" y="446.9" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">生成済みの人物</text>
+<text x="439" y="477.5" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">enemy_sprites.gd</text>
+<text x="761" y="477.5" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">生成済みの敵</text>
+<text x="439" y="508.1" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">enemy_art.gd</text>
+<text x="761" y="508.1" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">敵の画像選択</text>
+<text x="439" y="538.7" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">enemy_pixels.gd</text>
+<text x="761" y="538.7" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">手描きの敵</text>
+<polyline points="425,449 382,449" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<rect x="30" y="600" width="745" height="163" rx="10" fill="white" stroke="#bdcddc" stroke-width="1.6"/>
+<rect x="31" y="601" width="743" height="40" rx="10" fill="#e3f6f1" stroke="none" stroke-width="1.6"/>
+<text x="45" y="628" font-size="19" fill="#067467" font-weight="700" text-anchor="start">画像の生成元　／　tests/render_*.gd から使用</text>
+<text x="44" y="668.1666666666666" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">player_pixels.gd</text>
+<text x="761" y="668.1666666666666" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">職業別のドット絵　→　render_players.gd</text>
+<text x="44" y="708.5" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">enemy_designs.gd</text>
+<text x="761" y="708.5" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">立体パーツの定義　→　render_enemies.gd</text>
+<text x="44" y="748.8333333333334" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">enemy_model.gd</text>
+<text x="761" y="748.8333333333334" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">立体描画・両系統で使う方向順とサイズ</text>
+<polyline points="600,600 600,550" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)" stroke-dasharray="6 5"/>
+<text x="615" y="581" font-size="16" fill="#067467" font-weight="400" text-anchor="start">生成時に書き込み</text>
+<rect x="820" y="600" width="350" height="163" rx="10" fill="white" stroke="#bdcddc" stroke-width="1.6"/>
+<rect x="821" y="601" width="348" height="40" rx="10" fill="#f3f6fa" stroke="none" stroke-width="1.6"/>
+<text x="835" y="628" font-size="19" fill="#455d75" font-weight="700" text-anchor="start">現行の生成経路外</text>
+<text x="834" y="678.25" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">player_designs.gd</text>
+<text x="1156" y="678.25" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">立体版の人物定義</text>
+<text x="834" y="738.75" font-size="17" fill="#172f49" font-weight="700" text-anchor="start">player_model.gd</text>
+<text x="1156" y="738.75" font-size="16" fill="#455d75" font-weight="400" text-anchor="end">立体版のポーズ</text>
+<rect x="28" y="794" width="1144" height="44" rx="10" fill="#edf3f9" stroke="none" stroke-width="1.6"/>
+<text x="600" y="823" font-size="17" fill="#172f49" font-weight="700" text-anchor="middle">ソロでは端末内で試合を進める。オンラインでは専用サーバーの Session が MatchGame を持つ。</text>
+</svg>

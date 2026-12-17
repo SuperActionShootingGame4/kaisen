@@ -51,7 +51,7 @@ func choose(player: Dictionary, data: Dictionary, players: Array, last_floor: in
 			if guard.hp > 0 and guard.gate:
 				goal = guard.pos if data.cells.has(guard.pos) else data.exit
 				for ally in data.enemies:
-					if ally.hp > 0 and ally.owner == guard.id and guard.kind in [50,184]:
+					if ally.hp > 0 and ally.owner == guard.id and guard.ability in [50,184]:
 						goal = ally.pos
 						break
 				break

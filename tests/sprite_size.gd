@@ -34,7 +34,7 @@ func _init():
 		assert(sprite.frames.size() == Pixels.POSES.size())
 		for views in sprite.frames:
 			check_views(views, sprite.palette, true)
-	for sprite in Art.EnemySprites.SPRITES.values():
+	for sprite in Art.EnemyArt.Sprites.SPRITES.values():
 		check_views(sprite.views, sprite.palette)
 	print("Native 46x46 character frames OK")
 	quit()

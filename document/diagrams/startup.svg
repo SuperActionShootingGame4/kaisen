@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="850" viewBox="0 0 1200 850" font-family="Noto Sans CJK JP, Yu Gothic, Meiryo, sans-serif"><title>起動と画面遷移</title><desc>main.gd が同じシーン内で表示を切り替える。接続状態は session.mode、試合画面は main.state で判定する。</desc>
+<marker id="c172f49" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#172f49"/></marker>
+<marker id="c067467" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#067467"/></marker>
+<marker id="c2d56a3" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#2d56a3"/></marker>
+<marker id="c9c4a12" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#9c4a12"/></marker>
+<marker id="c455d75" markerWidth="6" markerHeight="6" refX="5.6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#455d75"/></marker>
+<rect x="0" y="0" width="1200" height="850" rx="0" fill="white" stroke="none" stroke-width="1.6"/>
+<rect x="0" y="0" width="1200" height="91" rx="0" fill="#172f49" stroke="none" stroke-width="1.6"/>
+<text x="36" y="41" font-size="29" fill="white" font-weight="700" text-anchor="start">起動と画面遷移</text>
+<text x="37" y="72" font-size="17" fill="#c4dbea" font-weight="400" text-anchor="start">main.gd が同じシーン内で表示を切り替える。接続状態は session.mode、試合画面は main.state で判定する。</text>
+<text x="1164" y="42" font-size="21" fill="#84e4d3" font-weight="700" text-anchor="end">KAISEN    /    02</text>
+<rect x="308" y="110" width="584" height="66" rx="10" fill="#edf3f9" stroke="#172f49" stroke-width="1.6"/>
+<text x="600.0" y="137.0" font-size="20" fill="#172f49" font-weight="700" text-anchor="middle">project.godot → main.tscn → main.gd</text>
+<text x="600.0" y="162.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">DeepRelay._ready() で Session を子ノードに追加</text>
+<polyline points="600,176 600,205" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<rect x="400" y="207" width="400" height="52" rx="10" fill="#fff2db" stroke="#9c4a12" stroke-width="1.6"/>
+<text x="600.0" y="240.0" font-size="20" fill="#9c4a12" font-weight="700" text-anchor="middle">--relay-server 指定あり？</text>
+<polyline points="800,233 901,233" stroke="#9c4a12" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c9c4a12)"/>
+<text x="850" y="224" font-size="16" fill="#9c4a12" font-weight="400" text-anchor="middle">あり</text>
+<rect x="903" y="197" width="270" height="78" rx="10" fill="#fff2db" stroke="#9c4a12" stroke-width="1.6"/>
+<text x="1038.0" y="230.0" font-size="20" fill="#9c4a12" font-weight="700" text-anchor="middle">専用サーバー</text>
+<text x="1038.0" y="255.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">host_server → 接続待ち</text>
+<polyline points="600,259 600,295" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<text x="633" y="283" font-size="16" fill="#067467" font-weight="400" text-anchor="middle">なし</text>
+<rect x="318" y="297" width="564" height="68" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="600.0" y="325.0" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">メニュー  /  state.empty()</text>
+<text x="600.0" y="350.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">設定読込・シグナル接続・画面初期化 → draw_menu</text>
+<polyline points="450,365 450,390 225,390 225,418" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<polyline points="750,365 750,390 875,390 875,418" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<rect x="50" y="420" width="350" height="70" rx="10" fill="#e3f6f1" stroke="#067467" stroke-width="1.6"/>
+<text x="225.0" y="449.0" font-size="20" fill="#067467" font-weight="700" text-anchor="middle">ソロ開始  /  start_solo</text>
+<text x="225.0" y="474.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">席0が本人、残りはCPU</text>
+<rect x="600" y="420" width="550" height="70" rx="10" fill="#e3f6f1" stroke="#067467" stroke-width="1.6"/>
+<text x="875.0" y="449.0" font-size="20" fill="#067467" font-weight="700" text-anchor="middle">オンライン参加  /  join → _request_join</text>
+<text x="875.0" y="474.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">connecting → online　参加時に席を割り当てる</text>
+<polyline points="875,490 875,524" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<rect x="600" y="526" width="550" height="68" rx="10" fill="#e3f6f1" stroke="#067467" stroke-width="1.6"/>
+<text x="875.0" y="554.0" font-size="20" fill="#067467" font-weight="700" text-anchor="middle">ロビー  /  _request_ready</text>
+<text x="875.0" y="579.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">人間枠がすべて埋まり、全員の準備が整うまで待機</text>
+<polyline points="225,490 225,614 514,614 514,638" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<polyline points="875,594 875,614 687,614 687,638" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<rect x="352" y="640" width="496" height="60" rx="10" fill="#edf3f9" stroke="#172f49" stroke-width="1.6"/>
+<text x="600.0" y="664.0" font-size="20" fill="#172f49" font-weight="700" text-anchor="middle">_begin_match → MatchGame.begin</text>
+<text x="600.0" y="689.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">全階を生成して本人用の初期状態を配信</text>
+<polyline points="600,700 600,721" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
+<rect x="352" y="723" width="496" height="58" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="600.0" y="746.0" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">対戦中  /  _draw_game</text>
+<text x="600.0" y="771.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">_snapshot で state を更新</text>
+<polyline points="848,752 938,752" stroke="#2d56a3" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c2d56a3)"/>
+<text x="894" y="741" font-size="16" fill="#2d56a3" font-weight="400" text-anchor="middle">終了</text>
+<rect x="940" y="720" width="231" height="62" rx="10" fill="#ecf2ff" stroke="#2d56a3" stroke-width="1.6"/>
+<text x="1055.5" y="745.0" font-size="20" fill="#2d56a3" font-weight="700" text-anchor="middle">結果画面</text>
+<text x="1055.5" y="770.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">draw_results</text>
+<polyline points="1150,454 1184,454 1184,330 884,330" stroke="#9c4a12" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c9c4a12)" stroke-dasharray="6 5"/>
+<text x="1040" y="320" font-size="16" fill="#9c4a12" font-weight="400" text-anchor="middle">接続失敗・参加拒否</text>
+<polyline points="352,752 25,752 25,331 316,331" stroke="#455d75" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c455d75)" stroke-dasharray="6 5"/>
+<text x="180" y="742" font-size="17" fill="#455d75" font-weight="400" text-anchor="middle">対戦途中で退出</text>
+<rect x="28" y="794" width="1144" height="44" rx="10" fill="#edf3f9" stroke="none" stroke-width="1.6"/>
+<text x="600" y="823" font-size="17" fill="#172f49" font-weight="700" text-anchor="middle">結果画面の「戻る」　ソロはメニューへ、オンラインはロビーへ。試合の生成に失敗した場合も同じ画面に戻る。</text>
+</svg>

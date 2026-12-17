@@ -331,8 +331,8 @@ static func score(id: String, melee_bonus: int = 0) -> int:
 
 static func enemy(kind: int, number: int, id: int, pos: Vector2) -> Dictionary:
 	var base = Book.info(kind)
-	return {"id":id, "floor_no":number, "pos":pos, "kind":kind, "hp":base.hp, "max_hp":base.hp,
+	return {"id":id, "floor_no":number, "pos":pos, "kind":kind, "ability":base.ability, "hp":base.hp, "max_hp":base.hp,
 		"power":base.power, "def":base.def, "agi":base.agi, "xp":base.xp, "gate":false,
 		"facing":Vector2.DOWN, "motion":0, "from":pos, "strike":pos, "hurt":0, "stolen":0,
 		"age":0,"owner":-1,"revives":0,"charge":0,"buff":0,"alert":0,"hits":0,"attacks":0,
-		"hidden":kind in [23,32,36,47,59,88,111,115,135,147,190,230],"revealed":{}}
+		"hidden":base.hidden,"revealed":{}}

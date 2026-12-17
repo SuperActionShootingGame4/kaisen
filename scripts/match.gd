@@ -293,8 +293,8 @@ func floor_view(slot: int, now: int) -> Dictionary:
 			continue
 		if e.charge>0 and e.has("aim") and current.has(e.aim):
 			fields.append({"pos":e.aim,"kind":"warning"})
-		if e.hidden and current.has(e.pos) and e.kind in [32,190] and not e.gate:
-			fields.append({"pos":e.pos,"kind":"vendor" if e.kind==32 else "bait"})
+		if e.hidden and current.has(e.pos) and e.ability in [32,190] and not e.gate:
+			fields.append({"pos":e.pos,"kind":"vendor" if e.ability==32 else "bait"})
 	for blast in data.get("blasts", []):
 		if blast.until >= turn:
 			for cell in blast.cells:
@@ -795,10 +795,10 @@ func _drop_loot(data: Dictionary, pos: Vector2, kind: String, amount: int, gear_
 
 func _enemy_drops(data: Dictionary, enemy: Dictionary, floor_number: int) -> void:
 	var info = Book.info(enemy.kind)
-	# Stolen gold is always returned; the extra G drop is a coin flip unless the enemy stole something.
+	# Stolen gold is always returned, on top of the enemy's own drop.
 	var gold = enemy.stolen
 	enemy.stolen = 0
-	if info.gold > 0 and (enemy.kind == 128 or enemy.stolen > 0 or rng.randi_range(0, 1) == 1):
+	if info.gold > 0 and rng.randi_range(1, 100) <= info.gold_rate:
 		gold += info.gold
 	if gold > 0:
 		_drop_loot(data, enemy.pos, "gold", gold)

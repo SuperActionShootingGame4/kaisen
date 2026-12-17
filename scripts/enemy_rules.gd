@@ -184,10 +184,12 @@ func nearby(pos):
 	return null
 
 
-func living(kind = -1):
+# Living enemies, or only those with one special ability. Rules look at e.ability, the number of the enemy whose
+# special effect is used; e.kind is the enemy itself, for its name, species, range and steps.
+func living(ability = -1):
 	var result = []
 	for e in d.enemies:
-		if e.hp > 0 and (kind == -1 or e.kind == kind):
+		if e.hp > 0 and (ability == -1 or e.ability == ability):
 			result.append(e)
 	return result
 
@@ -222,13 +224,13 @@ func reveal(p, e):
 	if not e.hidden or e.revealed.has(p.id):
 		return true
 	var gap = D.distance(p.pos,e.pos)
-	if gap <= 1 and not e.kind in [32,36,111,115,135,147,190]:
+	if gap <= 1 and not e.ability in [32,36,111,115,135,147,190]:
 		return true
-	if e.kind in [32,190]:
+	if e.ability in [32,190]:
 		return false
-	if e.kind == 135:
+	if e.ability == 135:
 		return not d.get("grass",[]).has(e.pos)
-	if e.kind == 36 and e.pos != e.from:
+	if e.ability == 36 and e.pos != e.from:
 		return true
 	if e.get("checks",{}).get(p.id,-1) != g.turn:
 		if not e.has("checks"):
@@ -241,27 +243,27 @@ func reveal(p, e):
 
 func contact(e,p):
 	e.hidden = false
-	g.say(p,"%sを発見" % Book.DATA[e.kind][0])
-	if e.kind in [32,115,147,190] and not e.has("triggered"):
+	g.say(p,"%sを発見" % Book.info(e.kind).name)
+	if e.ability in [32,115,147,190] and not e.has("triggered"):
 		e.triggered = true
-		if e.kind == 190:
+		if e.ability == 190:
 			spawn(e,181,3)
 		else:
-			strike(e,p,2.0 if e.kind == 147 else 1.0)
-		if e.kind == 147:
+			strike(e,p,2.0 if e.ability == 147 else 1.0)
+		if e.ability == 147:
 			e.hp = 0
 
 
 func blast(e,radius,power):
 	for p in party:
 		if live(p) and max(abs(p.pos.x-e.pos.x),abs(p.pos.y-e.pos.y)) <= radius:
-			wound(p,power,Book.DATA[e.kind][7])
+			wound(p,power,Book.info(e.kind).skill)
 
 
 func death(e):
 	if e.hp > 0 or e.has("fallen"):
 		return
-	var k = e.kind
+	var k = e.ability
 	if (k in [164,191] and e.revives == 0) or (k == 235 and e.revives < 2):
 		e.revives += 1
 		e.hp = 30 if k == 164 else int(e.max_hp/2)
@@ -284,7 +286,7 @@ func death(e):
 	if k == 254 and not living(254).empty():
 		e.return_at = g.turn + 3
 	for other in d.enemies:
-		if other != e and other.has("return_at") and (other.kind == 252 or (k == 254 and other.kind == 254)):
+		if other != e and other.has("return_at") and (other.ability == 252 or (k == 254 and other.ability == 254)):
 			other.erase("return_at")
 
 
@@ -300,20 +302,20 @@ func revive(e, fraction):
 
 func enemy_agi(e):
 	var value = e.agi
-	if e.kind in [11,124] and e.hp*2 <= e.max_hp:
+	if e.ability in [11,124] and e.hp*2 <= e.max_hp:
 		value = int(value*1.5)
 	if e.buff >= g.turn:
 		value += 10
-	if Book.DATA[e.kind][1] == "機" and not living(159).empty() and e.kind != 159:
+	if Book.info(e.kind).type == "機" and not living(159).empty() and e.ability != 159:
 		value += 10
 	return value
 
 
 func defense(e):
 	var value = e.def
-	if e.kind == 180 and e.age % 4 < 2:
+	if e.ability == 180 and e.age % 4 < 2:
 		value *= 2
-	if Book.DATA[e.kind][1] == "機" and e.kind != 155 and not living(155).empty():
+	if Book.info(e.kind).type == "機" and e.ability != 155 and not living(155).empty():
 		value += 5
 	return value
 
@@ -327,13 +329,13 @@ func attack(p,e,hacking = false):
 		if D.distance(ally.pos,e.pos) == 1:
 			e = ally
 			break
-	var k = e.kind
-	var info = Book.info(k)
+	var k = e.ability
+	var info = Book.info(e.kind)
 	var shot = C.gear(p.weapon).fx == "shot"
 	var element = "electric" if p.weapon in ["knife","baton"] else ("fire" if p.weapon in ["hammer","plasma"] else "physical")
 	if k in [50,184] and not e.has("engaged") and not e.has("decoy"):
 		e.engaged = true
-		spawn(e,26 if k==50 else 184,2 if k==50 else 1,k==184)
+		spawn(e,26 if k==50 else e.kind,2 if k==50 else 1,k==184)
 	if k in [50,184] and guards(e)>0:
 		g.say(p,"部下・分身が盾になった")
 		return
@@ -421,7 +423,7 @@ func attack(p,e,hacking = false):
 		if live(p):
 			g.say(p,hit.prefix+"%sを撃破" % info.name)
 			if info.boss:
-				p.kills.append(k)
+				p.kills.append(e.kind)
 			if e.xp > 0:
 				g._gain_xp(p,e.xp)
 		g._enemy_drops(d,e,p.floor+1)
@@ -434,8 +436,8 @@ func attack(p,e,hacking = false):
 func strike(e,p,mult = 1.0, guaranteed = false):
 	if not live(p):
 		return
-	var k = e.kind
-	var info = Book.info(k)
+	var k = e.ability
+	var info = Book.info(e.kind)
 	e.motion = C.MOTION_ATTACK
 	e.facing = g._unit(p.pos-e.pos)
 	e.strike = p.pos
@@ -512,7 +514,7 @@ func _apply_statuses(player: Dictionary, statuses: Dictionary) -> void:
 
 
 func _apply_hit_effect(e, p, critical, info):
-	var k = e.kind
+	var k = e.ability
 	if HIT_STATUS.has(k):
 		_apply_statuses(p, HIT_STATUS[k])
 		return
@@ -674,17 +676,17 @@ func trap_at(pos,kind):
 	d.traps.append({"pos":pos,"kind":kind,"revealed":false})
 
 
-func alert(e,p,kind = 0):
+func alert(e,p,ability = 0):
 	for other in living():
-		if other != e and (not kind or (other.kind == kind and (kind == 109 or D.distance(e.pos,other.pos)<=6))):
+		if other != e and (not ability or (other.ability == ability and (ability == 109 or D.distance(e.pos,other.pos)<=6))):
 			other.alert = 12
 			other.target = p.id
-			if not kind:
+			if not ability:
 				break
 
 
 func special(e,p,dist):
-	var k = e.kind
+	var k = e.ability
 	var pulse = e.age%3 == 1
 	var first = not e.has("engaged")
 	e.engaged = true
@@ -715,7 +717,7 @@ func special(e,p,dist):
 				effect(p,"weak_atk",3)
 		40,184:
 			if first and not e.has("decoy"):
-				spawn(e,k,1,true)
+				spawn(e,e.kind,1,true)
 		41:
 			if e.hp*2<=e.max_hp and not e.has("called"):
 				e.called = true
@@ -755,7 +757,7 @@ func special(e,p,dist):
 				effect(p,"smoke")
 		90,186:
 			if e.age%3 == 0 or (not living(166).empty() and e.age%3 == 2):
-				spawn(e,4 if k==90 else 186,2 if k==90 else 1)
+				spawn(e,4 if k==90 else e.kind,2 if k==90 else 1)
 		102:
 			if first:
 				spawn(e,101,1)
@@ -837,11 +839,11 @@ func special(e,p,dist):
 
 
 func _recycle(e):
-	var k = e.kind
+	var k = e.ability
 	for dead in d.enemies:
 		if dead.hp>0 or dead.gate or dead.has("recycled"):
 			continue
-		if k != 185 and Book.DATA[dead.kind][1] != ("機" if k==64 else "生"):
+		if k != 185 and Book.info(dead.kind).type != ("機" if k==64 else "生"):
 			continue
 		dead.recycled = true
 		if k == 64:
@@ -853,7 +855,7 @@ func _recycle(e):
 
 
 func _gravity(e):
-	var k = e.kind
+	var k = e.ability
 	if k == 208:
 		for ally in allies(e,6):
 			var dest = nearby(e.pos)
@@ -904,19 +906,19 @@ func reshape(e):
 func move_enemy(e,pos):
 	if e.hp <= 0 or e.get("bound_until",-1) >= g.turn or not is_open(pos):
 		return false
-	if e.kind == 19:
+	if e.ability == 19:
 		trap_at(e.pos,"snare")
-	if e.kind == 165:
+	if e.ability == 165:
 		area(e.pos,"acid",0,5)
 	e.facing = g._unit(pos-e.pos)
 	e.pos = pos
 	e.motion = C.MOTION_WALK
-	if e.kind == 4:
+	if e.ability == 4:
 		return true
 	for trap in d.traps:
 		if trap.pos != pos:
 			continue
-		if e.kind == 243:
+		if e.ability == 243:
 			d.traps.erase(trap)
 			return true
 		# Enemy-laid traps target players. Lifts and holes never move a resident to another floor.
@@ -975,15 +977,15 @@ func rush(e,p):
 	for _i in range(8):
 		var pos = e.pos+dir
 		if pos == p.pos:
-			if e.kind in [43,170]:
+			if e.ability in [43,170]:
 				e.hp = 0
 				death(e)
 			else:
 				strike(e,p)
-				if e.kind==161 and live(p):
+				if e.ability==161 and live(p):
 					strike(e,p)
 			break
-		if e.kind in [25,218] and interior(pos):
+		if e.ability in [25,218] and interior(pos):
 			d.cells[pos] = true
 		if not move_enemy(e,pos):
 			break
@@ -991,7 +993,7 @@ func rush(e,p):
 
 
 func area_attack(e,p,dist):
-	var k = e.kind
+	var k = e.ability
 	var delta = p.pos-e.pos
 	var line = delta.x*delta.y == 0
 	if k in [25,43,161,212,218] and (k != 43 or e.hp*4<=e.max_hp) and line:
@@ -1007,7 +1009,7 @@ func area_attack(e,p,dist):
 			return false
 		if e.charge==0:
 			e.aim = p.pos
-			g.say(p,"%s  攻撃予告" % Book.DATA[k][7])
+			g.say(p,"%s  攻撃予告" % Book.info(e.kind).skill)
 		e.charge += 1
 		if e.charge <= (2 if k==87 else 1):
 			return true
@@ -1040,7 +1042,7 @@ func area_attack(e,p,dist):
 		return true
 	if k in [67,95] and line:
 		for victim in party:
-			if g._unit(victim.pos-e.pos)==g._unit(delta) and C.reaches(d.cells,e.pos,victim.pos,Book.info(k).range):
+			if g._unit(victim.pos-e.pos)==g._unit(delta) and C.reaches(d.cells,e.pos,victim.pos,Book.info(e.kind).range):
 				strike(e,victim)
 		return true
 	if k in [173,187,202,242] and (k in [173,187] or line):
@@ -1054,8 +1056,8 @@ func area_attack(e,p,dist):
 
 
 func act(e):
-	var k = e.kind
-	var info = Book.info(k)
+	var k = e.ability
+	var info = Book.info(e.kind)
 	e.age += 1
 	if e.has("decoy"):
 		return
