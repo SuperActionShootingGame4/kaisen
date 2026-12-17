@@ -70,6 +70,14 @@ func run():
 	click("equipment")
 	assert(ui.equip_open)
 	yield(check_screen(),"completed")
+	# The close button moves with the equipment panel, including its hit area.
+	ui.pointer = Layout.equipment_origin(ui.screen, ui.safe) + Vector2(685, 26)
+	ui._press()
+	assert(not ui.equip_open)
+	yield(check_screen(),"completed")
+	click("equipment")
+	assert(ui.equip_open)
+	yield(check_screen(),"completed")
 	var key = InputEventKey.new()
 	key.scancode = KEY_E
 	key.pressed = true
