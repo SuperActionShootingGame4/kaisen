@@ -70,6 +70,30 @@ Android SDK、JDK（Android Studio付属のものでも可）、Godot 3.6の公�
 
 PCでタップや長押しの動作を確認するには `godot3 --path . --touch` で起動します。
 
+## iPhone版（実機開発用）
+
+Godot 3.6のエディターと同じバージョンの公式書き出しテンプレートを用意します。次の例のTeam IDとBundle IDを、自分のApple開発チームで使える値に置き換えてください。
+
+```sh
+IOS_TEAM_ID=ABCDEFGHIJ IOS_BUNDLE_ID=com.example.kaisen ./build_ios.sh
+```
+
+毎回 `export/kaisen-ios-<バージョン>.<ランダム文字列>/` に `Kaisen.xcodeproj` とゲームデータ、`build.log` を生成します。バージョンは `project.godot` から取得します。`IOS_BUNDLE_ID` の既定値は `org.deeprelay.game` です。
+
+- **Mac** ではXcodeとiOS SDKを用意し、XcodeにApple Accountを登録してください。Godotが自動署名で開発用の `Kaisen.ipa` まで作成します。署名で失敗した場合は、生成されたプロジェクトの「Signing & Capabilities」でTeamとBundle Identifierを確認してください。
+- **Linux** ではX11環境でXcodeプロジェクトまで生成できます。出力フォルダーごとMacにコピーし、Xcodeで `Kaisen.xcodeproj` を開いて接続したiPhoneを選び、実行します。
+
+エディターは `godot3`、Macで見つからない場合は `/Applications/Godot.app/Contents/MacOS/Godot` を使います。別の場所にある場合は `GODOT_BIN` に実行ファイルを指定します。テンプレートを標準の場所にインストールしていない場合は、`GODOT_TEMPLATES` に `iphone.zip` のあるディレクトリまたは公式の `.tpz` ファイルを指定します。
+
+### GitHub ActionsでiPhone向けビルドを確認する
+
+`.github/workflows/build_ios.yml` と `build_ios.sh` を既定ブランチに反映すると、GitHubの「Actions」→「Build iOS」→「Run workflow」から手動で実行できます。push時には実行されません。AppleのアカウントやGitHub Secretsの設定は不要です。
+
+LinuxでXcodeプロジェクトを生成し、macOSでiPhone実機向けのDebugビルドを行います。実行結果の「Artifacts」から次のファイルを1日間ダウンロードできます。
+
+- `Kaisen-Xcode` はゲームデータを含むXcodeプロジェクトです。実機で試すにはMacで展開し、Xcodeの「Signing & Capabilities」で仮のTeamを自分のTeamに変更し、利用できるBundle Identifierを指定します。
+- `Kaisen-iPhone-unsigned` は署名なしの `Kaisen.app` です。ビルド確認用のため、そのままiPhoneにはインストールできません。
+
 ## 敵キャラエディタ
 
 ```sh
