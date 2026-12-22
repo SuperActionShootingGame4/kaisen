@@ -148,7 +148,8 @@ func _ready() -> void:
 	name_field.placeholder_text = "省略可・最大%d文字" % Session.NAME_LIMIT
 	address_field = _field(Rect2(75, 506, 308, 42), "127.0.0.1:24636", 72)
 	code_field = _field(Rect2(75, 584, 308, 42), "", 16)
-	depth_field = _field(Rect2(143, ThemeData.SOLO_DEPTH_TOP + 34, 83, ThemeData.BUTTON_HEIGHT), str(local_depth), 3)
+	depth_field = _field(Rect2(371, ThemeData.SOLO_DEPTH_TOP - 5, 70, 28), str(local_depth), 3)
+	depth_field.add_font_override("font", art.font(16, true))
 	depth_field.align = LineEdit.ALIGN_CENTER
 	depth_field.connect("text_entered", self, "_depth_entered")
 	_sync_fields()
@@ -217,6 +218,14 @@ func _layout_screen() -> void:
 		if keyboard > 0 and field is LineEdit:
 			rect_position.y = min(rect_position.y, screen.y - keyboard - 12 - field.rect_position.y - field.rect_size.y)
 	_update_pointer(playing)
+	if menu.sliding.empty():
+		return
+	if not state.empty():
+		menu.sliding = {}
+	elif Input.is_mouse_button_pressed(BUTTON_LEFT):
+		_move_slide()
+	else:
+		_end_slide()
 
 
 func _update_pointer(playing: bool) -> void:
@@ -308,6 +317,7 @@ func _toggle_monochrome() -> void:
 	session.set_monochrome(not session.monochrome)
 	monochrome_filter.visible = session.monochrome
 	_update_tiles()
+	_sync_board()
 	update()
 
 
@@ -319,7 +329,9 @@ func _open_chat() -> void:
 	pressed_at = 0
 	held_step = Vector2.ZERO
 	_update_chat_count(chat_field.text)
-	chat_panel.rect_position = board + Vector2((view.x * ThemeData.CELL - chat_panel.rect_size.x) / 2, 12)
+	# Below the turn order.
+	chat_panel.rect_position = Vector2(board.x + (view.x * ThemeData.CELL - chat_panel.rect_size.x) / 2,
+		hud.standings_bounds(board).end.y + 8)
 	chat_panel.show()
 	chat_field.grab_focus()
 	if touch:
@@ -377,22 +389,36 @@ func _draw_game() -> void:
 	draw_rect(Rect2(board - Vector2(1, 1), view * ThemeData.CELL + Vector2(2, 2)), ThemeData.DEEP)
 	draw_rect(Rect2(board - Vector2(1, 1), view * ThemeData.CELL + Vector2(2, 2)), ThemeData.LINE, false)
 	hud.state = state
+	map_renderer.state = state
+	map_renderer.player_facing = player_facing
+	var own = _own_actor()
+	hud.portrait = {} if own.empty() else map_renderer.portrait(own, _turn_elapsed())
 	var has_adjacent_trap = not _adjacent_traps().empty()
-	hud.draw_status(Layout.status_bounds(board, safe, view * ThemeData.CELL), _milliseconds_left(), target_info, equip_open,
-			has_adjacent_trap)
+	hud.draw_status(Layout.status_bounds(board, safe, view * ThemeData.CELL), equip_open)
+	hud.draw_messages(Layout.status_bounds(board, safe, view * ThemeData.CELL),
+			Layout.controls_bounds(screen, board, safe, view * ThemeData.CELL), selection_text, target_info, has_adjacent_trap)
 	if equip_open:
-		# Covers the map and the buttons, but not the health on the left.
+		# Covers the map and the buttons, but not the health on the left or the time.
+		hud.draw_turn(_turn_bounds(), _milliseconds_left())
 		hud.draw_equipment(Layout.equipment_origin(screen, safe))
 		return
 	var target_count = _targets_in_reach().size() if state.hp > 0 else 0
 	hud.draw_buttons(Layout.controls_bounds(screen, board, safe, view * ThemeData.CELL),
-			selection_text, leave_until, target_count, candidates.empty(), has_adjacent_trap)
+			leave_until, target_count, candidates.empty(), has_adjacent_trap)
 	if _choosing_growth():
 		for i in range(GROWTH_STEPS.size()):
 			actions.append({"bounds": _growth_cell(GROWTH_STEPS[i]), "intent": "grow_%d" % i})
 	elif not candidates.empty():
 		_register_candidates()
 	popup_layer.update()
+
+
+# The floor, the time and the turn, right under the minimap. The equipment screen ends above them.
+func _turn_bounds() -> Rect2:
+	map_renderer.board = board
+	map_renderer.view = view
+	var frame = map_renderer.minimap_frame()
+	return Rect2(frame.position.x, frame.end.y, frame.size.x, ThemeData.TURN_HEIGHT)
 
 
 func _lobby_count() -> int:
@@ -573,6 +599,11 @@ func _draw_board() -> void:
 	map_renderer.map_transform = map_transform
 	map_renderer.player_facing = player_facing
 	map_renderer.draw_board(tile, attacking, route, color, _turn_elapsed(), _sight_window(), log_rows)
+	art.begin_popup(overlay, pointer)
+	hud.state = state
+	hud.draw_standings(board)
+	hud.draw_turn(_turn_bounds(), _milliseconds_left())
+	art.begin(self, actions, pointer)
 
 
 # The unmasked part of the board, in the same coordinates as _tile_origin.
@@ -604,7 +635,7 @@ func _turn_elapsed() -> float:
 	return float(OS.get_ticks_msec() - received_at + state.turn_ms - state.milliseconds) / 1000.0
 
 
-# Centers the board on the player, following each step, without scrolling past the edge of the floor.
+# Keeps the player at the center of the board, following each step, even at the edge of the floor.
 func _scroll_board() -> void:
 	if not _in_match():
 		return
@@ -619,9 +650,7 @@ func _scroll_board() -> void:
 	map_transform = Transform2D.IDENTITY.scaled(Vector2.ONE * map_zoom)
 	map_transform.origin = board * (1.0 - map_zoom)
 	var span = view / map_zoom
-	var limit = (Vector2(Dungeon.WIDTH, Dungeon.HEIGHT) - span) * ThemeData.CELL
 	camera = focus - (span - Vector2.ONE) * 0.5 * ThemeData.CELL
-	camera = Vector2(clamp(camera.x, 0, limit.x), clamp(camera.y, 0, limit.y))
 	tilemap.scale = Vector2.ONE * map_zoom
 	tilemap.position = -camera * map_zoom
 
@@ -840,7 +869,7 @@ func _sync_fields() -> void:
 	code_field.visible = show_fields
 	var lobby_host = state.empty() and _is_lobby_host()
 	depth_field.visible = lobby_host or (state.empty() and menu_tab == "solo" and session.mode == "menu")
-	depth_field.rect_position.y = ThemeData.LOBBY_DEPTH_TOP + 34 if lobby_host else ThemeData.SOLO_DEPTH_TOP + 34
+	depth_field.rect_position.y = (ThemeData.LOBBY_DEPTH_TOP if lobby_host else ThemeData.SOLO_DEPTH_TOP) - 5
 	if depth_field.visible and not depth_field.has_focus():
 		depth_field.text = str(session.lobby.depth if lobby_host else local_depth)
 
@@ -874,6 +903,7 @@ func _sync_board() -> void:
 		if not state.visible.has(cell):
 			variant += 2
 		tilemap.set_cellv(cell, variant)
+	map_renderer.update_minimap(state.cells, session.monochrome)
 
 
 func _input(event: InputEvent) -> void:
@@ -970,6 +1000,7 @@ func _targets_in_reach() -> Array:
 
 
 func _press() -> void:
+	hud.touched = pointer
 	pressed_at = 0
 	target_info = []
 	var intent = InputHandler.button_at(actions, pointer)
@@ -1123,6 +1154,34 @@ func _choose_gear(kind: String, index: int) -> void:
 
 
 # Online the room keeps the setting, through the session's set_<key>; alone the menu keeps it in <key>.
+func _start_slide(key: String) -> void:
+	for button in actions:
+		if button.intent == "slide_" + key:
+			menu.sliding = {"key": key, "bounds": button.bounds, "value": 0}
+			_move_slide()
+	# The typed height would otherwise stay as it is while its field has the focus.
+	if get_focus_owner() is LineEdit:
+		get_focus_owner().release_focus()
+
+
+func _move_slide() -> void:
+	menu.sliding.value = MenuRenderer.slider_value(menu.sliding.key, menu.sliding.bounds, pointer.x)
+	if menu.sliding.key == "depth":
+		depth_field.text = str(menu.sliding.value)
+
+
+# Set once, on release: online every change goes to the server and out to the whole room.
+func _end_slide() -> void:
+	var slide = menu.sliding
+	menu.sliding = {}
+	if slide.key == "depth":
+		# A lobby update may have put the old height back into the field.
+		depth_field.text = str(slide.value)
+		_commit_depth()
+	else:
+		_set_match_setting(slide.key, slide.value)
+
+
 func _set_match_setting(key: String, value: int) -> void:
 	if session.mode == "online":
 		session.call("set_" + key, value)
@@ -1166,6 +1225,9 @@ func _on_button(intent: String) -> void:
 		var step = MatchGame.TURN_STEP_SECONDS * (1 if intent == "turn_up" else -1)
 		var current = session.lobby.get("turn_seconds", MatchGame.DEFAULT_TURN_SECONDS) if session.mode == "online" else turn_seconds
 		_set_match_setting("turn_seconds", int(clamp(current + step, MatchGame.MIN_TURN_SECONDS, MatchGame.MAX_TURN_SECONDS)))
+		return
+	if intent.begins_with("slide_"):
+		_start_slide(intent.substr(6))
 		return
 	if intent.begins_with("cpu_level_"):
 		_set_match_setting("cpu_level", int(intent.get_slice("_", 2)))

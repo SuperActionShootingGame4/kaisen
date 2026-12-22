@@ -2,6 +2,7 @@ extends "res://scripts/ui_theme.gd"
 
 const Layout = preload("res://scripts/ui_layout.gd")
 const Catalog = preload("res://scripts/catalog.gd")
+const Dungeon = preload("res://scripts/dungeon.gd")
 const ActorAnimation = preload("res://scripts/actor_animation.gd")
 const UiDraw = preload("res://scripts/ui_draw.gd")
 # Ghosts are drawn pale blue and see-through.
@@ -10,6 +11,13 @@ const CELL_CENTER = Vector2.ONE * (CELL * 0.5)
 const BLAST_SECONDS = 0.45
 const DAMAGE_SECONDS = 0.7
 const LEVEL_UP_SECONDS = 0.9
+# The minimap shows the whole floor in the board's bottom right corner, above the turn panel, this many pixels to a tile.
+const MINIMAP_SCALE = 3
+const MINIMAP_SIZE = Vector2(Dungeon.WIDTH, Dungeon.HEIGHT) * MINIMAP_SCALE
+const MINIMAP_MARGIN = 10
+const MINIMAP_FLOOR = Color("#2f6478")
+const MINIMAP_PLAYER = Color("#ff2b2b")
+const MINIMAP_ALPHA = 0.85
 
 var art: UiDraw
 var overlay: CanvasItem
@@ -20,6 +28,8 @@ var camera: Vector2
 var map_transform: Transform2D
 var player_facing: Vector2
 var player_name_font: DynamicFont
+var minimap = ImageTexture.new()
+var minimap_mono = false
 
 
 func setup(draw_tools: UiDraw, surface: CanvasItem, name_font: DynamicFont) -> void:
@@ -73,6 +83,7 @@ func draw_board(tile: Vector2, attacking: bool, route: Array, route_color: Color
 	# Keep text at its normal size as more tiles come into view.
 	overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
 	_draw_log(log_rows)
+	_draw_minimap()
 	var occupied = sprites.values()
 	for id in sprites:
 		var label = _name_bounds(sprites[id], state.names[id], occupied)
@@ -103,6 +114,51 @@ func _draw_log(log_rows: Array) -> void:
 		overlay.draw_rect(Rect2(at - Vector2(6, 0), Vector2(width + 12, 21)), Color(DEEP.r, DEEP.g, DEEP.b, 0.76))
 		overlay.draw_string(font, at + Vector2(0, 16), row[0], row[1])
 		at.y += 21
+
+
+# Repaints the explored terrain, one pixel to a tile; called once for each snapshot. The snapshot holds
+# only the tiles this player has seen on this floor, so the rest stays transparent.
+func update_minimap(cells: Dictionary, mono: bool) -> void:
+	minimap_mono = mono
+	var colors = [MONO_TILE_COLORS[2][0], MONO_TILE_COLORS[1][0]] if mono else [WALL_EXPLORED, MINIMAP_FLOOR]
+	var image = Image.new()
+	image.create(Dungeon.WIDTH, Dungeon.HEIGHT, false, Image.FORMAT_RGBA8)
+	image.lock()
+	for cell in cells:
+		image.set_pixel(int(cell.x), int(cell.y), colors[1] if cells[cell] else colors[0])
+	image.unlock()
+	# No filtering, so the tiles keep sharp edges when enlarged.
+	minimap.create_from_image(image, 0)
+
+
+func minimap_bounds() -> Rect2:
+	return Rect2(board + view * CELL - MINIMAP_SIZE - Vector2(MINIMAP_MARGIN, MINIMAP_MARGIN + TURN_HEIGHT), MINIMAP_SIZE)
+
+
+# The minimap with its frame.
+func minimap_frame() -> Rect2:
+	return minimap_bounds().grow(2)
+
+
+func _draw_minimap() -> void:
+	var bounds = minimap_bounds()
+	overlay.draw_rect(minimap_frame(), Color(DEEP.r, DEEP.g, DEEP.b, MINIMAP_ALPHA))
+	overlay.draw_rect(minimap_frame(), Color(LINE.r, LINE.g, LINE.b, MINIMAP_ALPHA), false)
+	overlay.draw_texture_rect(minimap, bounds, false, Color(1, 1, 1, MINIMAP_ALPHA))
+	if state.entry != null:
+		_draw_minimap_marker(bounds, state.entry, ENTRY)
+	if state.exit != null:
+		_draw_minimap_marker(bounds, state.exit, CYAN)
+	# White in RETRO mode, where red would turn into the shade of the floor.
+	var center = bounds.position + (state.pos + Vector2.ONE * 0.5) * MINIMAP_SCALE
+	overlay.draw_circle(center, 4, DEEP)
+	overlay.draw_circle(center, 3, Color.white if minimap_mono else MINIMAP_PLAYER)
+
+
+func _draw_minimap_marker(bounds: Rect2, tile: Vector2, color: Color) -> void:
+	var mark = Rect2(bounds.position + tile * MINIMAP_SCALE, Vector2.ONE * MINIMAP_SCALE).grow(1)
+	overlay.draw_rect(mark.grow(1), DEEP)
+	overlay.draw_rect(mark, color)
 
 
 # Supplies are drawn before the actors, so whoever stands on them covers them.
@@ -210,13 +266,27 @@ func _draw_player(actor: Dictionary, elapsed: float) -> Rect2:
 	var pose = ActorAnimation.player_pose(actor, elapsed, scale, state.turn, CELL, OS.get_ticks_msec())
 	var center = _tile_origin(actor.pos) + CELL_CENTER + pose.offset
 	var bounds = _actor_bounds(center)
-	var facing = player_facing if actor.id == state.slot else actor.facing
-	var texture = art.player_sprites[state.characters[actor.id]][art.view(facing)][pose.frame]
-	overlay.draw_texture(texture, bounds.position,
-		GHOST_TINT if actor.get("ghost", false) else Color.white)
+	overlay.draw_texture(_player_texture(actor, pose.frame), bounds.position, _player_tint(actor))
 	if pose.strike:
 		_draw_strike(center, actor, scale)
 	return bounds
+
+
+func _player_texture(actor: Dictionary, frame: int) -> Texture:
+	var facing = player_facing if actor.id == state.slot else actor.facing
+	return art.player_sprites[state.characters[actor.id]][art.view(facing)][frame]
+
+
+func _player_tint(actor: Dictionary) -> Color:
+	return GHOST_TINT if actor.get("ghost", false) else Color.white
+
+
+# The player exactly as on the map, for the HUD to draw in one place: a walk moves the legs but not the sprite.
+func portrait(actor: Dictionary, elapsed: float) -> Dictionary:
+	var pose = ActorAnimation.player_pose(actor, elapsed, 2, state.turn, CELL, OS.get_ticks_msec())
+	var walking = actor.motion == Catalog.MOTION_WALK and elapsed < ActorAnimation.WALK_MOTION_SECONDS
+	return {"texture": _player_texture(actor, pose.frame), "tint": _player_tint(actor),
+		"offset": Vector2.ZERO if walking else pose.offset}
 
 
 # Keep the full name visible, stacking labels when nearby players share a row.

@@ -203,7 +203,7 @@ main.gd      _snapshot(data) → state = data                         表示状�
 | `match.players[slot]` | プレイヤーの辞書。席番号 `id`、`cpu`、`floor`、`pos`、HP・SP、能力値、装備、`bag`、`effects`、探索履歴 `seen`、ログを保持 |
 | `match.floors[floor][zone]` | 区画の辞書。床 `cells`、入口 `entry`、出口 `exit`、店 `shop`、敵 `enemies`、物資 `loot`、罠 `traps` などを保持 |
 | `match.inputs[slot]` | 人間の入力は `sequence, action, decided`、CPUは `action`。送信順は Session で加算し、同じターンの同じ席で比較 |
-| `match.number / turn / deadline` | 試合番号、1始まりのターン、ミリ秒単位の期限。1ターン5〜255秒、5秒刻み、既定25秒。上限ターンは `max(1200, 階数 × 150)` |
+| `match.number / turn / deadline` | 試合番号、1始まりのターン、ミリ秒単位の期限。1ターン5〜255秒、5秒刻み、既定30秒。上限ターンは `max(1200, 階数 × 150)` |
 | `main.state` | `floor_view(slot, now)` が作る参加者別の辞書。本人の情報、相対残り時間 `milliseconds`、表示用の地形・登場人物・順位情報など |
 
 **階と席の数え方**　内部の階と席は0始まり。画面の階は1始まり。`Dungeon.zone_index(slot, floor)` は1〜4Fなら席番号、5F以降なら0を返す。例えばP3の4Fは `floors[3][2]`、5Fは全員共通の `floors[4][0]`。5Fから落下した場合も着地先は本人の4Fになる。
@@ -281,8 +281,8 @@ main.gd      _snapshot(data) → state = data                         表示状�
 | [ui_layout.gd](../scripts/ui_layout.gd) | `margins` で安全領域を反映。`board_origin`、`status_bounds`、`controls_bounds` 等で配置を計算 |
 | [ui_draw.gd](../scripts/ui_draw.gd) | テーマを継承し、フォントと画像を保持。`begin` で描画先を設定し、`label`、`button`、`panel` などを各画面に提供 |
 | [menu_renderer.gd](../scripts/menu_renderer.gd) | `draw_menu` が試合設定、席、キャラ選択、見本マップを描く。`draw_results` が結果を描く |
-| [hud_renderer.gd](../scripts/hud_renderer.gd) | `draw_status`、`draw_buttons`、`draw_equipment` で能力、残り時間、操作、装備比較を表示。`hover_info` で対象情報を作る |
-| [board_renderer.gd](../scripts/board_renderer.gd) | `draw_board` で地形に重ねるプレイヤー、敵、物資、経路、視界マスク、被弾演出などを描く。地形のTileMap生成はmain側 |
+| [hud_renderer.gd](../scripts/hud_renderer.gd) | `draw_status`、`draw_messages`、`draw_turn`、`draw_standings`、`draw_buttons`、`draw_equipment` で能力、残り時間、メッセージと説明、行動順、操作、装備比較を表示。`hover_info` で対象情報を作る |
+| [board_renderer.gd](../scripts/board_renderer.gd) | `draw_board` で地形に重ねるプレイヤー、敵、物資、経路、視界マスク、ミニマップ、被弾演出などを描く。ミニマップの地形画像は `update_minimap` がスナップショットごとに作り直す。地形のTileMap生成はmain側 |
 | [actor_animation.gd](../scripts/actor_animation.gd) | `player_pose` と `enemy_pose` が行動と経過秒から表示フレームや移動量を返す。プレイヤー用 `Pose` の順序が生成画像と対応 |
 
 ### 画像の読込・生成・モデル　10本

@@ -39,16 +39,21 @@ const PLAYER_COLORS = [Color("#ff6161"), Color("#8eaaff"), Color("#6fdc6f"), Col
 	Color("#ff4f8f"), Color("#e8e8e8"), Color("#c8c85a"), Color("#e0c4ff")]
 # Above this many players, the lists switch to two compact columns.
 const FULL_ROWS = 4
+# The panel with the floor, the time and the turn, under the minimap: short enough to fit under the equipment screen.
+const TURN_HEIGHT = 62
 # Small portraits in menus and the HUD. Dungeon sprites use their native size.
 const ACTOR_SIZE = Vector2.ONE * preload("res://scripts/enemy_model.gd").SIZE
 const PLAYER_SPRITE_SIZE = 16
 const ICON_SIZE = 12
 const CELL = 48
-const PREVIEW = Vector2(506, 296)
-const PREVIEW_CELL = 14
+const PREVIEW = Vector2(560, 289)
+# Half the native sprite size, so that the characters shrink evenly.
+const PREVIEW_CELL = 23
 # The example shows this part of the floor, chosen to include the entry and as much else as possible.
-const PREVIEW_VIEW = Vector2(33, 25)
+const PREVIEW_VIEW = Vector2(16, 16)
 const LEGEND_CELL = 28
 const BUTTON_HEIGHT = 46
-const SOLO_DEPTH_TOP = 428
+# The tops of the first of the three sliders, the height of the building, and the step to the next.
+const SOLO_DEPTH_TOP = 432
 const LOBBY_DEPTH_TOP = 380
+const SLIDER_STEP = 76

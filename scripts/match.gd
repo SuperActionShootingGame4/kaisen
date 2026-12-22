@@ -7,7 +7,7 @@ const Catalog = preload("res://scripts/catalog.gd")
 const MIN_TURN_SECONDS = 5
 const MAX_TURN_SECONDS = 255
 const TURN_STEP_SECONDS = 5
-const DEFAULT_TURN_SECONDS = 25
+const DEFAULT_TURN_SECONDS = 30
 # MIN_TURN_MS leaves time to see the moves when all decisions are instant, as while auto-walking.
 const MIN_TURN_MS = 500
 const MIN_PLAYERS = 1
