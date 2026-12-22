@@ -47,8 +47,8 @@ PRESET
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/config" XDG_DATA_HOME="$work/home/data" XDG_CACHE_HOME="$work/home/cache"
 output=kaisen-windows-amd64
 build() {
-    "$engine" --no-window --path "$work/game" --editor --quit &&
-    "$engine" --no-window --path "$work/game" --export Windows "$work/$output.exe"
+    "$engine" --no-window --audio-driver Dummy --path "$work/game" --editor --quit &&
+    "$engine" --no-window --audio-driver Dummy --path "$work/game" --export Windows "$work/$output.exe"
 }
 if ! build > "$work/build.log" 2>&1 || [ ! -s "$work/$output.exe" ] || grep -qE 'SCRIPT ERROR|^ERROR:' "$work/build.log"; then
     cat "$work/build.log" >&2

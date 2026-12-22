@@ -81,13 +81,16 @@ PRESET
 # Godotが出力先の既存プロジェクトを消すため、毎回空のディレクトリを渡す。
 out=$(mktemp -d "$root/export/kaisen-ios-$version.XXXXXX")
 printf '出力先  %s\n' "$out"
+# 音声デバイスのないCIでは、Dummyを指定しないと音声のエラーが出て失敗と判定される。
 build() {
-    "$engine" --no-window --path "$work/game" --editor --quit &&
-    "$engine" --no-window --path "$work/game" --export-debug iOS "$out/Kaisen.ipa"
+    "$engine" --no-window --audio-driver Dummy --path "$work/game" --editor --quit &&
+    "$engine" --no-window --audio-driver Dummy --path "$work/game" --export-debug iOS "$out/Kaisen.ipa"
 }
 if ! build > "$out/build.log" 2>&1 || grep -Eq 'SCRIPT ERROR|^ERROR:' "$out/build.log" ||
     [ ! -s "$out/Kaisen.xcodeproj/project.pbxproj" ] || [ ! -s "$out/Kaisen.pck" ]; then
     tail -n 40 "$out/build.log" >&2
+    # 原因の行が末尾より前にあることもある。
+    grep -En -A 2 'SCRIPT ERROR|^ERROR:' "$out/build.log" >&2 || true
     fail "書き出しに失敗しました。$out/build.log を確認してください。"
 fi
 printf 'Xcodeプロジェクト  %s/Kaisen.xcodeproj\n' "$out"
