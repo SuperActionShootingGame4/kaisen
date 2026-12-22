@@ -10,7 +10,7 @@
 <text x="37" y="72" font-size="17" fill="#c4dbea" font-weight="400" text-anchor="start">main.gd が同じシーン内で表示を切り替える。接続状態は session.mode、試合画面は main.state で判定する。</text>
 <text x="1164" y="42" font-size="21" fill="#84e4d3" font-weight="700" text-anchor="end">KAISEN    /    02</text>
 <rect x="308" y="110" width="584" height="66" rx="10" fill="#edf3f9" stroke="#172f49" stroke-width="1.6"/>
-<text x="600.0" y="137.0" font-size="20" fill="#172f49" font-weight="700" text-anchor="middle">project.godot → main.tscn → main.gd</text>
+<text x="600.0" y="137.0" font-size="20" fill="#172f49" font-weight="700" text-anchor="middle">project.godot → loading.tscn → main.tscn</text>
 <text x="600.0" y="162.0" font-size="17" fill="#172f49" font-weight="400" text-anchor="middle">DeepRelay._ready() で Session を子ノードに追加</text>
 <polyline points="600,176 600,205" stroke="#067467" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#c067467)"/>
 <rect x="400" y="207" width="400" height="52" rx="10" fill="#fff2db" stroke="#9c4a12" stroke-width="1.6"/>

@@ -1,6 +1,6 @@
 # Kaisen ソースコード設計書
 
-Godot 3.6 ／ ver0.1.1 ／ `fb7488d` に作業中の敵データ分離を反映 ／ 本体30本・テストと生成ツール16本
+Godot 3.6 ／ ver0.1.1 ／ `fb7488d` に作業中の敵データ分離を反映 ／ 本体31本・テストと生成ツール18本
 
 **画面が行動を選び、試合側が結果を確定し、各端末は自分から見える結果を描く。** ソロでは端末内、オンラインでは専用サーバーに試合の全データがある。どちらも同じ `match.gd` で進行する。
 
@@ -22,7 +22,7 @@ Kaisenでは、メニュー、対戦、結果の3画面を **同じ `main.tscn`*
 
 | ファイル | 何を決めるか | Kaisenで確認する箇所 |
 |---|---|---|
-| [project.godot](../project.godot) | プロジェクト全体の設定。起動するシーン、画面サイズ、描画方式など | `run/main_scene="res://main.tscn"` が出発点 |
+| [project.godot](../project.godot) | プロジェクト全体の設定。起動するシーン、画面サイズ、描画方式など | `run/main_scene="res://scripts/loading.tscn"` が出発点。ロード画面が画像を作り終えると `main.tscn` に切り替わる |
 | [main.tscn](../main.tscn) | シーンをテキストで保存したファイル。ノードの種類、名前、親子関係、初期値、参照先などを記録する | `DeepRelay` という名前の `Control` を作り、`main.gd` を取り付ける |
 | [scripts/main.gd](../scripts/main.gd) | Godotの言語「GDScript」で書いた処理。`extends` はどのクラスの機能を引き継ぐかを指定する | `extends Control` で画面部品の機能を引き継ぎ、初期化、入力、描画を実装する |
 
@@ -144,7 +144,7 @@ main.gd      _snapshot(data) → state = data                         表示状�
 
 [![起動と画面遷移](diagrams/startup.svg)](diagrams/startup.svg)
 
-[project.godot](../project.godot) の `run/main_scene` は [main.tscn](../main.tscn)。シーンファイルにあるノードはルートの `DeepRelay`（Control）だけ。子ノードや描画部品は `main.gd` の `_ready()` からコードで組み立てる。
+[project.godot](../project.godot) の `run/main_scene` は [loading.tscn](../scripts/loading.tscn)。[loading.gd](../scripts/loading.gd) が進み具合のバーを表示しながらプレイヤーと敵の画像を少しずつ作り、`UiDraw` ごと [main.tscn](../main.tscn) に渡して切り替える。`--relay-server` 指定時は画像を作らず、すぐに切り替える。`main.tscn` のシーンファイルにあるノードはルートの `DeepRelay`（Control）だけ。子ノードや描画部品は `main.gd` の `_ready()` からコードで組み立てる。
 
 1. `Session.new()` を子ノードに追加する。Session は接続イベントを監視し、毎フレーム `_process()` で試合の進行条件を調べる。
 2. `--relay-server` 指定時は `_run_server()` → `host_server()` で待ち受け、ここで画面初期化を終える。
@@ -250,10 +250,11 @@ main.gd      _snapshot(data) → state = data                         表示状�
 
 ファイル名から実装を開ける。関数名はソース内検索用。実行時に参照されるコードと、事前に画像データを作るコードを分けて掲載した。
 
-### 起動・入力・接続　4本
+### 起動・入力・接続　5本
 
 | ファイル | 責務と主な入口 |
 |---|---|
+| [loading.gd](../scripts/loading.gd) | 最初に開くロード画面。`ui_draw.load_sprite` を小分けに呼び、終わったら `main.tscn` に切り替える |
 | [main.gd](../scripts/main.gd) | ルートControl。`_ready` で部品を接続し、`_input` と `_on_button` で入力を振り分ける。`_snapshot` で受信し、`_draw` で画面を切り替える。自動歩行やカメラも管理 |
 | [input_handler.gd](../scripts/input_handler.gd) | `action` で入力イベントを列挙型に分類。チャット・装備表示・生存状態で操作を制限。`button_at` は矩形判定、`is_tap` は350ms未満のタップ判定 |
 | [session.gd](../scripts/session.gd) | 接続、席、ロビー、試合の寿命を管理するNode。`_begin_match` が試合を作り、`_process` で進行、`_publish_state` で個別配信 |
@@ -279,7 +280,7 @@ main.gd      _snapshot(data) → state = data                         表示状�
 |---|---|
 | [ui_theme.gd](../scripts/ui_theme.gd) | 色、フォント、マスの大きさ、ボタン寸法などの共通定数。盤面の1マスは48ピクセル |
 | [ui_layout.gd](../scripts/ui_layout.gd) | `margins` で安全領域を反映。`board_origin`、`status_bounds`、`controls_bounds` 等で配置を計算 |
-| [ui_draw.gd](../scripts/ui_draw.gd) | テーマを継承し、フォントと画像を保持。`begin` で描画先を設定し、`label`、`button`、`panel` などを各画面に提供 |
+| [ui_draw.gd](../scripts/ui_draw.gd) | テーマを継承し、フォントと画像を保持。`load_sprite` でプレイヤーと敵の画像を1体ずつ作る。`begin` で描画先を設定し、`label`、`button`、`panel` などを各画面に提供 |
 | [menu_renderer.gd](../scripts/menu_renderer.gd) | `draw_menu` が試合設定、席、キャラ選択、見本マップを描く。`draw_results` が結果を描く |
 | [hud_renderer.gd](../scripts/hud_renderer.gd) | `draw_status`、`draw_messages`、`draw_turn`、`draw_standings`、`draw_buttons`、`draw_equipment` で能力、残り時間、メッセージと説明、行動順、操作、装備比較を表示。`hover_info` で対象情報を作る |
 | [board_renderer.gd](../scripts/board_renderer.gd) | `draw_board` で地形に重ねるプレイヤー、敵、物資、経路、視界マスク、ミニマップ、被弾演出などを描く。ミニマップの地形画像は `update_minimap` がスナップショットごとに作り直す。地形のTileMap生成はmain側 |
@@ -320,7 +321,7 @@ godot3 --path . --no-window -s tests/render_enemies.gd --sheet=/tmp/enemies.png
 
 ## テスト一覧
 
-[run_tests.sh](../run_tests.sh) はプロジェクトを一時領域にコピーし、ユーザーデータの保存先も分けてから全16本を実行する。`shared_ui.gd` はさらに `--touch` 付きで実行する。画像を生成する2本を個別実行した場合とは書き込み先が異なる。
+[run_tests.sh](../run_tests.sh) はプロジェクトを一時領域にコピーし、ユーザーデータの保存先も分けてから全18本を実行する。`shared_ui.gd` はさらに `--touch` 付きで実行する。画像を生成する2本を個別実行した場合とは書き込み先が異なる。
 
 ```sh
 ./run_tests.sh
@@ -338,6 +339,8 @@ godot3 --path . --no-window --audio-driver Dummy -s tests/diagonal.gd
 | [enemies.gd](../tests/enemies.gd) | 255階の出現種・門番の配置、255種の戦闘処理、個別能力の確認 |
 | [enemy_status.gd](../tests/enemy_status.gd) | 敵の特殊能力による状態異常、効果期限、範囲効果の発生条件 |
 | [input_handler.gd](../tests/input_handler.gd) | 入力分類、画面状態ごとの制限、マウスの押下と解放、タップの境界 |
+| [loading.gd](../tests/loading.gd) | ロード画面が全画像を小分けに作り、`main.tscn` に渡して切り替えること |
+| [enemy_editor.gd](../tests/enemy_editor.gd) | 敵キャラエディタの動作 |
 | [held_step.gd](../tests/held_step.gd) | 固定通路で短押しは1歩、押し続けた場合は連続移動になること |
 | [shared_ui.gd](../tests/shared_ui.gd) | 画面サイズと余白、ボタンの収まり、装備画面の表示位置とクリック位置。通常とタッチの両方で実行 |
 | [profile.gd](../tests/profile.gd) | 名前、キャラ、モノクロ設定の保存・復元、ファイル欠落や不正な型への対応 |

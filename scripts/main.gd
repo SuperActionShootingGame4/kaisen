@@ -132,9 +132,9 @@ func _ready() -> void:
 	player_name_font = art.font(13).duplicate()
 	player_name_font.outline_size = 2
 	player_name_font.outline_color = ThemeData.BG
-	_load_player_sprites()
-	for kind in Catalog.Book.DATA:
-		art.enemy_sprites[kind] = PixelArt.enemy_views(kind)
+	# Already made when the loading screen came first.
+	while art.sprites_left() > 0:
+		art.load_sprite()
 	for id in PixelArt.ICONS:
 		art.icons[id] = PixelArt.icon(id)
 	_create_map()
@@ -508,11 +508,6 @@ func _candidate_bounds() -> Rect2:
 # A popup of this size in the middle of the map.
 func _centered_on_board(size: Vector2) -> Rect2:
 	return Rect2((board + (view * ThemeData.CELL - size) * 0.5).round(), size)
-
-
-func _load_player_sprites() -> void:
-	for character in Catalog.CHARACTERS:
-		art.player_sprites.append(PixelArt.player_views(character[1]))
 
 
 func _create_map() -> void:

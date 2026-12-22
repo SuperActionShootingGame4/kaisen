@@ -1,5 +1,8 @@
 extends "res://scripts/ui_theme.gd"
 
+const Catalog = preload("res://scripts/catalog.gd")
+const PixelArt = preload("res://scripts/pixel_art.gd")
+
 var fonts = {}
 var player_sprites = []
 var enemy_sprites = {}
@@ -13,6 +16,20 @@ var draw_shift = Vector2.ZERO
 func _init():
 	JP_FONT.override_oversampling = 2.0
 	MONO_FONT.override_oversampling = 2.0
+
+
+# How many sprites are still to be made, for load_sprite.
+func sprites_left() -> int:
+	return Catalog.CHARACTERS.size() - player_sprites.size() + Catalog.Book.DATA.size() - enemy_sprites.size()
+
+
+# Makes the next player or enemy. All of them take seconds, so the loading screen does it bit by bit.
+func load_sprite() -> void:
+	if player_sprites.size() < Catalog.CHARACTERS.size():
+		player_sprites.append(PixelArt.player_views(Catalog.CHARACTERS[player_sprites.size()][1]))
+		return
+	var kind = Catalog.Book.DATA.keys()[enemy_sprites.size()]
+	enemy_sprites[kind] = PixelArt.enemy_views(kind)
 
 
 func begin(surface: CanvasItem, buttons: Array, cursor: Vector2) -> void:

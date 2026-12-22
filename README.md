@@ -54,6 +54,12 @@ Linuxでは、このディレクトリから `./run.sh` で起動します。God
 GODOT_TEMPLATES=/path/to/Godot_v3.6-stable_export_templates.tpz ./build_debian.sh
 ```
 
+## Windows版（64ビット）
+
+`./build_windows.sh` をLinux上で実行すると、`export/kaisen-windows-amd64.exe` と、操作マニュアルとフォントのライセンスを含む配布用の `export/kaisen-windows-amd64.zip` を書き出します。ゲームデータは実行ファイルに含まれているので、遊ぶ人はGodotをインストールせずに起動できます。
+
+Debian版と同じ環境に加えてzipが必要です。テンプレートは `windows_64_release.exe` を標準の場所に置くか、`GODOT_TEMPLATES` に公式の `.tpz` ファイルを指定します。コード署名をしていないため、初回の起動時にWindowsの警告が出ることがあります。その場合は「詳細情報」→「実行」を選びます。アイコンはGodotの標準のままです。
+
 ## Android版
 
 横画面のスマートフォン用です。次のコマンドで、配布用のAPKを `export/` に書き出します。

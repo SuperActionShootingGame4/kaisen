@@ -102,7 +102,7 @@ func run():
 	# Pointing at a stat or at the gear in use explains it; on a touch screen a tap keeps it open.
 	var panel = Layout.status_bounds(ui.board, ui.safe, size)
 	var chart = panel.position + Vector2(panel.size.x / 2, 186)
-	var places = {"": chart + Vector2(0, 300), "weapon": panel.position + Vector2(40, 279), "armor": panel.position + Vector2(40, 304)}
+	var places = {"": chart + Vector2(0, 300), "weapon": panel.position + Vector2(40, 303), "armor": panel.position + Vector2(40, 328)}
 	for i in range(8):
 		places[ui.hud.STAT_CHART[i][0]] = chart + Vector2(0, -60).rotated(TAU * i / 8)
 	for key in places:

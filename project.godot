@@ -3,7 +3,7 @@ config_version=4
 [application]
 config/name="Kaisen"
 config/version="0.1.1"
-run/main_scene="res://main.tscn"
+run/main_scene="res://scripts/loading.tscn"
 boot_splash/show_image=false
 config/description="4-player turn-based dungeon race"
 

@@ -42,24 +42,25 @@ func draw_status(area: Rect2, equip_open: bool) -> void:
 	var y = area.position.y
 	var right = area.end.x
 	art.label(Vector2(x, y + 21), "P%d" % (state.slot + 1), 19, PLAYER_COLORS[state.slot], true)
-	art.label(Vector2(x + 40, y + 21), "Lv%d" % state.level, 18, GOLD, true)
-	# Gold and packs beside the level, the experience under it.
-	for part in [["gold", 92, "%d" % state.gold], ["pack", 150, "×%d" % state.packs]]:
-		art.target.draw_texture_rect(art.icons[part[0]], Rect2(x + part[1], y + 6, 18, 18), false)
-		art.label(Vector2(x + part[1] + 20, y + 21), part[2], 14, TEXT, true)
-	art.label(Vector2(x + 40, y + 39), "exp " + _xp_text(), 14, MUTED, true)
+	art.label(Vector2(x + 40, y + 21), art.fit_text(_standings_name(state.slot), 19, area.size.x - 40), 19, PLAYER_COLORS[state.slot])
+	art.label(Vector2(x, y + 40), "Lv%d" % state.level, 16, GOLD, true)
+	art.label(Vector2(x + 60, y + 40), "exp " + _xp_text(), 14, MUTED, true)
 	_draw_gauge(Vector2(x, y + 43), area.size.x, "HP", state.hp, state.max_hp, CYAN, TEXT if state.hp * 3 > state.max_hp else RED)
 	_draw_gauge(Vector2(x, y + 73), area.size.x, "SP", state.sp, state.max_sp, SP_COLOR, TEXT)
 	var chart = Vector2(x + area.size.x / 2, y + 186)
 	var probe = touched if touch else art.pointer
 	explained = _stat_at(chart, probe)
-	for part in [["weapon", 268], ["armor", 292]]:
+	for part in [["weapon", 292], ["armor", 316]]:
 		if Rect2(x, y + part[1], area.size.x, 24).has_point(probe):
 			explained = part[0]
 	_draw_stat_chart(chart)
+	# Gold and packs under the stats.
+	for part in [["gold", 2, "%d" % state.gold], ["pack", 102, "×%d" % state.packs]]:
+		art.target.draw_texture_rect(art.icons[part[0]], Rect2(x + part[1], y + 269, 18, 18), false)
+		art.label(Vector2(x + part[1] + 24, y + 284), part[2], 15, TEXT, true)
 	# The gear in use: its name, and what it is worth at the right.
-	for part in [[state.weapon, 268, "攻%d 射%d" % [state.atk, state.range]],
-			[state.armor, 292, "防%d%s" % [state.def, " 隠密" if state.stealth else ""]]]:
+	for part in [[state.weapon, 292, "攻%d 射%d" % [state.atk, state.range]],
+			[state.armor, 316, "防%d%s" % [state.def, " 隠密" if state.stealth else ""]]]:
 		var width = art.font(14).get_string_size(part[2]).x
 		art.target.draw_texture_rect(art.icons[part[0]], Rect2(x, y + part[1], 22, 22), false)
 		art.label(Vector2(x + 26, y + part[1] + 17), art.fit_text(Catalog.gear(part[0]).name, 14, area.size.x - width - 32), 14)
@@ -277,7 +278,7 @@ func draw_messages(area: Rect2, controls: Rect2, selection_text: String, target_
 	if state.hurt > 0:
 		note = "被ダメージ %d  %s" % [state.hurt, state.note]
 	var note_color = RED if state.hurt > 0 else TEXT
-	var at = area.position + Vector2(0, 322)
+	var at = area.position + Vector2(0, 346)
 	var width = area.size.x
 	art.target.draw_line(at, at + Vector2(width, 0), LINE)
 	if about.empty():
@@ -313,7 +314,7 @@ func draw_buttons(area: Rect2, leave_until: int, target_count: int,
 	var asking = OS.get_ticks_msec() < leave_until
 	var half = (area.size.x - 8) * 0.5
 	_touch_button(Rect2(area.position, Vector2(half, 36)), "チャット", "", "chat", true, false)
-	_touch_button(Rect2(area.end.x - half, area.position.y, half, 36), "本当に終了" if asking else "終了", "", "ask_leave", true, asking)
+	_touch_button(Rect2(area.end.x - half, area.position.y, half, 36), "本当に投了" if asking else "投了", "", "ask_leave", true, asking)
 	_touch_button(Rect2(Vector2(area.position.x, top), size), "攻撃",
 		"射程内 %d体" % target_count if target_count > 0 else "相手なし", "attack",
 		alive and target_count > 0, target_count > 0, "Z")
